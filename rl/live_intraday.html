@@ -256,7 +256,18 @@ function resClass(r) {
 async function tick() {
   const t = Date.now();
   try {
-    const live = await fetch("live.json?t=" + t, { cache: "no-store" }).then(r => r.json());
+    const res = await fetch("live.json?t=" + t, { cache: "no-store" });
+    if (!res.ok) {
+      document.getElementById("when").textContent = "live.json missing — start python run_goal.py --learn";
+      return;
+    }
+    const raw = await res.text();
+    if (!raw || raw.charAt(0) !== "{") return;
+    const live = JSON.parse(raw);
+    if (live.day == null && live.mode == null) {
+      document.getElementById("when").textContent = "server up. waiting for a training tick…";
+      return;
+    }
     ladderOn = live.mode === "ladder";
     learnOn = live.mode === "learn";
     if (live.goal_line_pct != null) goalLine = Number(live.goal_line_pct);
@@ -314,11 +325,15 @@ async function tick() {
     const place = live.n_days ? ("day " + ((live.day_i || 0) + 1) + "/" + live.n_days) : ("epoch " + live.epoch);
     document.getElementById("when").textContent = "day " + live.day + "   " + place;
   } catch (e) {
-    document.getElementById("when").textContent = "waiting for training ticks…";
+    const el = document.getElementById("when");
+    if (!el.textContent.startsWith("day ")) {
+      el.textContent = "cannot reach the live server — run python serve_goal.py or python run_goal.py --learn";
+    }
   }
   try {
     const csvName = learnOn ? "learn.csv" : (ladderOn ? "ladder.csv" : "eod.csv");
-    const rows = parseCsv(await fetch(csvName + "?t=" + t, { cache: "no-store" }).then(r => r.text()));
+    const csvRes = await fetch(csvName + "?t=" + t, { cache: "no-store" });
+    const rows = csvRes.ok ? parseCsv(await csvRes.text()) : [];
     if (rows.length && rows.length !== lastN) {
       lastN = rows.length;
       draw(rows);

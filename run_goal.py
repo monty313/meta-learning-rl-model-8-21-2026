@@ -30,6 +30,7 @@ from rl.goal_plots import (
 )
 from rl.ladder import reset_risk, tighter_risk
 from rl.learn_work import clamp_day_score
+from rl.live_io import install_live_page, write_live
 from rl.loss_map import append_closed_trades, write_loss_snapshot
 from rl.rewards import ensure_file, load_rewards
 from rl.universe import load_universe
@@ -49,7 +50,6 @@ LEARN_RNG = RUNS / "learn_rng.pkl"
 LOSS_CSV = RUNS / "losses.csv"
 LOSS_JSON = RUNS / "losses.json"
 LOSS_PNG = RUNS / "losses.png"
-LIVE_SRC = ROOT / "rl" / "live_intraday.html"
 FIELDS = ["epoch", "day", "goal_pct", "goal_frac", "hit", "breach", "streak", "reward", "equity"]
 LEARN_FIELDS = FIELDS + ["trade_wr", "day_wr", "trade_wins", "trade_n", "max_dd"]
 LADDER_FIELDS = FIELDS + ["result", "risk_pct", "try_n", "resets", "best_risk"]
@@ -79,9 +79,14 @@ def read_csv_rows(path: Path) -> list[dict]:
         return list(csv.DictReader(handle))
 
 
-def install_live_page() -> None:
-    if LIVE_SRC.exists():
-        (RUNS / "live.html").write_text(LIVE_SRC.read_text(encoding="utf-8"), encoding="utf-8")
+def ensure_live_server() -> None:
+    """Training can open the HUD itself so the page is not a blank 404."""
+    try:
+        from serve_goal import start_in_background
+
+        start_in_background()
+    except Exception as exc:
+        print(f"live server not started: {exc}")
 
 
 def save_ckpt(
@@ -184,18 +189,6 @@ def refresh_plots(rows: list[dict]) -> None:
     )
 
 
-def write_live(info: dict, epoch: int, extra: dict | None = None) -> None:
-    payload = dict(info)
-    payload["epoch"] = epoch
-    if extra:
-        payload.update(extra)
-    dest = RUNS / "live.json"
-    try:
-        dest.write_text(json.dumps(payload), encoding="utf-8")
-    except OSError:
-        pass
-
-
 def rollout_day(
     env: GoalPortfolioEnv,
     policy: MaskedPolicy,
@@ -248,6 +241,7 @@ def run_ladder(args) -> None:
     RUNS.mkdir(parents=True, exist_ok=True)
     ensure_file()
     install_live_page()
+    ensure_live_server()
     print("LADDER  goal +2.5%   risk starts -8%")
     print("pass the day -> next day, tighter risk")
     print("hit the risk wall -> back to day 1 and 8% risk")
@@ -388,6 +382,7 @@ def run_learn(args) -> None:
     RUNS.mkdir(parents=True, exist_ok=True)
     ensure_file()
     install_live_page()
+    ensure_live_server()
     print("LEARN  all days, one try each, then next day")
     print("clock   every 1 minute until target or risk")
     print("point   green closes do not pay in learn")
@@ -455,6 +450,29 @@ def run_learn(args) -> None:
     print(f"days    {n_days}    actions {env.n_actions}  (full lot only)")
     print(f"eyes    {env.obs_size} numbers  (all TFs)")
     print(f"epochs  {args.epochs}")
+    write_live(
+        {
+            "day": "starting",
+            "marked_pct": 0.0,
+            "goal_pct": 0.0,
+            "goal_frac": 0.0,
+            "risk_frac": 0.0,
+            "n_pos": 0,
+            "bar": 0,
+            "bars": 0,
+            "equity": INITIAL_BALANCE,
+            "trades": [],
+        },
+        start_epoch,
+        extra={
+            "mode": "learn",
+            "goal_line_pct": 100.0 * LADDER_GOAL_PCT,
+            "risk_line_pct": 100.0 * LADDER_RISK_START,
+            "day_i": start_day,
+            "n_days": n_days,
+            "result": "starting",
+        },
+    )
     rows = read_csv_rows(LEARN_CSV)
     trade_wins = 0
     trade_n = 0
@@ -587,6 +605,29 @@ def run_learn(args) -> None:
                         }
                         for d in chunk
                     ]
+                    write_live(
+                        {
+                            "day": f"sim {chunk[0] + 1}-{chunk[-1] + 1}",
+                            "marked_pct": 0.0,
+                            "goal_pct": 0.0,
+                            "goal_frac": 0.0,
+                            "risk_frac": 0.0,
+                            "n_pos": 0,
+                            "bar": 0,
+                            "bars": 0,
+                            "equity": INITIAL_BALANCE,
+                            "trades": [],
+                        },
+                        epoch,
+                        extra={
+                            "mode": "learn",
+                            "goal_line_pct": 100.0 * LADDER_GOAL_PCT,
+                            "risk_line_pct": 100.0 * LADDER_RISK_START,
+                            "day_i": chunk[0],
+                            "n_days": n_days,
+                            "result": "simulating",
+                        },
+                    )
                     results = list(pool.map(learn_worker_day, jobs))
                     results.sort(key=lambda r: r["day_i"])
                     for item in results:
@@ -639,6 +680,7 @@ def main() -> None:
     RUNS.mkdir(parents=True, exist_ok=True)
     ensure_file()
     install_live_page()
+    ensure_live_server()
     if args.learn:
         run_learn(args)
         return

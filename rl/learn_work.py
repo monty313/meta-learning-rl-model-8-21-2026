@@ -7,6 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
+from rl.live_io import write_live
+
 _WORKER: dict = {}
 
 
@@ -59,9 +61,25 @@ def learn_worker_day(job: dict) -> dict:
     obs, mask = env.reset_day(int(job["day_i"]))
     batch = []
     info = {}
+    bar = 0
     while True:
         action, logp, value = policy.act(obs, mask, rng)
         nxt, reward, done, info = env.step(action)
+        if done or bar % 8 == 0:
+            write_live(
+                info,
+                int(job.get("epoch", 0)),
+                extra={
+                    "mode": "learn",
+                    "goal_line_pct": 100.0 * LADDER_GOAL_PCT,
+                    "risk_line_pct": 100.0 * LADDER_RISK_START,
+                    "day_i": int(job["day_i"]),
+                    "n_days": int(job.get("n_days", 0)),
+                    "result": "learn",
+                    "trade_wins": int(info.get("day_trade_wins") or 0),
+                    "trade_n": int(info.get("day_trade_n") or 0),
+                },
+            )
         batch.append(
             {
                 "obs": obs,
@@ -74,6 +92,7 @@ def learn_worker_day(job: dict) -> dict:
             }
         )
         obs, mask = nxt, env.mask()
+        bar += 1
         if done:
             break
     info = dict(info)
