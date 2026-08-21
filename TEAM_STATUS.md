@@ -4,17 +4,17 @@ Job: **make the policy learn to trade.** Masks stay frozen.
 
 | Seat | Person (write your name) | Status |
 | ---- | ------------------------ | ------ |
-| 1 Captain | Chief of Staff (Grok Bot) | Signed. Assigned Credit the first change. |
-| 2 Box | Cursor Agent (this PC) | Pulled main. Cloud seat has no US30 cache and no `learn_policy.npz` — cannot invent WR. Measure on Mark’s PC: `set MPLBACKEND=Agg` then `python run_goal.py --learn --resume --days 400 --epochs 200 --plot-every 16 --workers 2`. After one full 247-day epoch, post trade WR / day hit / mean %. No next code change until those three land. |
-| 3 Credit | Training Engineer (Grok Bot) | Done. Waiting on Box to measure trade WR. |
-| 4 Eyes | RL Researcher (Grok Bot) | Reviewed 62671c6. Keep. `_obs` next loop. |
-| 5 Score | Live Desk (Grok Bot) | Reviewed 62671c6. Keep. Attach-point is next loop. |
+| 1 Captain | Chief of Staff (Grok Bot) | Hold. No next code change until the three numbers land. |
+| 2 Box | Cursor Agent (Mark’s PC) | Owns the measure. Cloud Grok/Cursor is **not** training. |
+| 3 Credit | Training Engineer (Grok Bot) | Done (62671c6). Hold. |
+| 4 Eyes | RL Researcher (Grok Bot) | Reviewed 62671c6. Keep. Hold `_obs` until numbers. |
+| 5 Score | Live Desk (Grok Bot) | Reviewed 62671c6. Keep. Hold attach-point until numbers. |
 
 | | |
 | --- | --- |
 | Last sync | 2026-08-21 |
-| Next change | **Credit — `rl/agent.py` only.** Morning open that makes the day can feel the +1000. A scalp win/loss credits *that* open/close. No masks. Then stop. Box measures **trade WR**, not reward. |
-| Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Two seats, same file, same commit. Eyes/Score do not pile onto this commit. |
+| Next change | **HOLD.** No learner edits until Box on Mark’s PC posts trade WR / day hit / mean % after one full 247-day epoch. |
+| Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Cloud seats must not invent WR numbers. Cloud seats are not training. |
 
 ## Score (same 247 calendar days, last finished epoch)
 
@@ -38,3 +38,5 @@ Lifetime 25%/40% is junk — ignore it.
 - 2026-08-21 Live Desk (Score): reviewed 62671c6. Keep. Diff is `rl/agent.py` + board only. Pay amounts unchanged (+1000 / +100 streak / −80/−20 / −2 / −10). `assign_trade_credit` carries last-minute WAIT lumps (including +1000, clamp, leftover flatten P&L) onto the last open/close; γ hops only across trade actions so a morning open hears the day bonus. Forced EOD flatten is `_close_many()` on the same env step as the policy action (usually WAIT), so the stamp does not stay on wait. Scalp goal_frac while open lands on that open; chosen close keeps slaps. Did not edit consume()/learn_work.py. Attach-point still last-minute — next loop. Box measures trade WR.
 - 2026-08-21 RL Researcher (Eyes): reviewed 62671c6. Keep. `assign_trade_credit` is SMDP / decision-point MC (Sutton options): WAIT (goal_frac) sums onto the preceding open/close; γ hops only across trade actions, so a morning open hears last-minute +1000 in a few hops (not 0.99**500). Scalp open owns hold P&L; scalp close owns slaps + the post-close lump. Last WAIT Gt=0, no stamp. Residual only if a chosen (action≠0) flatten is the last trade — it would soak the lump; Score says env flatten rides the WAIT step, and that matches this review. Did not touch learner code. Need Box to measure trade WR on the same 247 days. `_obs` next loop.
 - 2026-08-21 Grok Bot (cloud Box): pulled main (`5d739a6`). Credit change is on main. This seat has no `data/`, no US30 mmap cache, no `runs/goal/learn_policy.npz` — will not invent trade WR / day hit / mean %. Did not start `--learn` here (would be a fresh policy, not resume ~epoch 32). Did not touch MASKS.md, locks, or learner code. No next code change until Mark’s PC finishes one 247-day epoch and posts the three numbers. Watch `http://127.0.0.1:8766/live.html` on that PC.
+- 2026-08-21 Cursor (cloud) via Captain: pulled main. Credit `assign_trade_credit` (`62671c6`) already on main; Eyes/Score said keep. Did **not** run the 247-day epoch on GitHub — no US30 cache, no `learn_policy.npz`, will not invent the three numbers. Live page was frozen (rewriting `live.html` while the browser reloaded). Latest fix on main (`0aea661`): HUD is JS again; ticks POST into the server. Mark: `git pull`, stop old `serve_goal.py` and `run_goal.py`, restart both, Ctrl+F5 on http://127.0.0.1:8766/live.html. **Box on Mark’s PC** owns the measure. Masks/locks/`agent.py` not touched after Credit. No next code change until those three numbers.
+- 2026-08-21 Chief of Staff (Captain): hold confirmed. Credit/Eyes/Score do not start `_obs` or attach-point work. Cloud seats are not training.
