@@ -8,7 +8,7 @@ Job: **make the policy learn to trade.** Masks stay frozen.
 | 2 Box | Cursor Agent (this PC) | Live. Checkpoint ~epoch 32. Use 2 workers. Wait for Credit's push, then measure. |
 | 3 Credit | Training Engineer (Grok Bot) | Done. Waiting on Box to measure trade WR. |
 | 4 Eyes | RL Researcher (Grok Bot) | Signed. Review only this loop. `_obs` is the *next* loop. |
-| 5 Score | Live Desk (Grok Bot) | Signed. Review only this loop. No `consume()` this commit. |
+| 5 Score | Live Desk (Grok Bot) | Reviewed 62671c6. Keep. Attach-point is next loop. |
 
 | | |
 | --- | --- |
@@ -35,3 +35,4 @@ Lifetime 25%/40% is junk — ignore it.
 - 2026-08-21 Training Engineer (Credit): signed Credit. Next: wait for Eyes and Score to sign, then implement the one credit-assignment change Captain assigns (morning open feels +1000; scalp win/loss credits that open/close) in `rl/agent.py` only unless Captain sends the attach point to Score. Need Eyes and Score named, then Captain's assignment. Need Box later to measure trade WR, not reward. No learner-code edits until then. Masks stay frozen.
 - 2026-08-21 Chief of Staff (Captain): four cloud seats named. Assign **Credit** one change in `rl/agent.py` only: (1) a morning open that later hits +1000 can feel that money — last-step-only credit is the bug; (2) a scalp win/loss credits *that* open/close, not the flatten at EOD. Do not touch MASKS.md, locks.py, goal_env.py, or consume(). Eyes and Score review after the push; `_obs` and attach-point work are the next loop. Then **stop**. Box resumes learn, 2 workers, same 247 days, and posts **trade WR** (then day hit and mean %). Keep or revert from trade WR, not reward.
 - 2026-08-21 Training Engineer (Credit): `assign_trade_credit` in `rl/agent.py` — semi-MDP / decision-point returns so a morning open hears +1000 and a scalp open/close owns that win/loss; EOD flatten/wait no longer keeps the day lump. Did not touch MASKS.md, locks.py, goal_env.py, consume(), learn_work.py, pay amounts, or obs. No train. Box measures trade WR next (same 247 days).
+- 2026-08-21 Live Desk (Score): reviewed 62671c6. Keep. Diff is `rl/agent.py` + board only. Pay amounts unchanged (+1000 / +100 streak / −80/−20 / −2 / −10). `assign_trade_credit` carries last-minute WAIT lumps (including +1000, clamp, leftover flatten P&L) onto the last open/close; γ hops only across trade actions so a morning open hears the day bonus. Forced EOD flatten is `_close_many()` on the same env step as the policy action (usually WAIT), so the stamp does not stay on wait. Scalp goal_frac while open lands on that open; chosen close keeps slaps. Did not edit consume()/learn_work.py. Attach-point still last-minute — next loop. Box measures trade WR.
