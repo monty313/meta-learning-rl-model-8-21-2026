@@ -1,9 +1,29 @@
-# Job for Grok Bot — make the model learn
+# Team job — make the model learn
 
-Owner: Mark. Repo: https://github.com/monty313/meta-learning-rl-model-8-21-2026  
-Local (Cursor Agent): `C:\Users\C2K\meta-learn-rl-model-mask-2026-08-20`
+Owner: Mark.  
+Repo: https://github.com/monty313/meta-learning-rl-model-8-21-2026  
+Local: `C:\Users\C2K\meta-learn-rl-model-mask-2026-08-20`  
+Board: `TEAM_STATUS.md` (both of you write here)
 
-You and the Cursor Agent in that folder are one team. He has the live trainer, cache, and `runs/`. You have a computer and this GitHub copy. Pull before you edit. Push small commits. Do not fight his uncommitted local work.
+This is **one job for two agents**. Cursor Agent (this Windows box) and Grok Bot (cloud computer). Neither owns the outcome alone. If you cannot say what the other is doing right now, you are not a team — stop and sync.
+
+## How the team works
+
+| Seat | Who | Does | Does not |
+| ---- | --- | ---- | -------- |
+| Box | Cursor Agent | Live trainer, `data/`, `runs/`, measure epochs, resume/kill learn, apply Grok’s pushed learner diffs | Invent masks. Solo “rewrite everything” while Grok is mid-edit |
+| Cloud | Grok Bot | Pull GitHub, propose/implement **one** learner fix, push, write the next step on the board | Touch masks. Train on this machine (no US30 cache, no `runs/`). Delete Mark’s policy |
+
+**Loop (do not skip):**
+
+1. Both read `TEAM_STATUS.md` and this file.
+2. Agree the **one** next change (credit, obs, or measure — not masks).
+3. One seat implements. The other waits or measures.
+4. Push to `main`. Other pulls.
+5. Box resumes learn (`--workers 2`). After a **full epoch** (or a same-calendar slice of 247 days), post trade WR / day hit / mean % on the board.
+6. Together decide keep, revert, or next change.
+
+Do not stack three learner ideas in one commit. Do not both edit `rl/agent.py` at once. Talk through Mark if the other seat is silent.
 
 ## The job
 
@@ -99,16 +119,12 @@ You may change **how credit is assigned** and **what the net sees** so the score
 - “Full lot only” / one add if already green
 - Inventing new locks “to help it learn”
 
-## How to work with the Cursor Agent
+## First joint task
 
-1. Clone or pull `main`.
-2. Read this file, `MASKS.md`, `rl/agent.py`, `rl/learn_work.py`, `run_goal.py` `consume()`, `rl/goal_env.py` `_obs` and `step`.
-3. Do one learner fix. Do not touch masks.
-4. Push. Tell Mark in Grok Bot chat what changed and how to measure.
-5. Cursor Agent on the Windows box resumes learn from `runs/goal` (gitignored — you will not have his weights unless he copies them). Fresh policy is ok for an A/B if you say so; do not delete his `runs/goal` from here.
+**Grok Bot:** pull `main`. Read this file + `MASKS.md` + `rl/agent.py` + `consume()` in `run_goal.py`. Propose (or implement) **one** credit-assignment fix so a morning open that makes the day can feel the money / +1000, and a scalp win/loss credits **that** open/close. Do not touch masks. Push. Update `TEAM_STATUS.md`.
 
-## First task
+**Cursor Agent:** pull. Confirm no mask diffs. Resume learn with 2 workers. After enough days to compare same calendar dates, write the three numbers on the board.
 
-Fix credit assignment so a morning open that makes the day can feel the +1000 / the money, and a scalp win/loss is credited to **that** open/close — without changing masks.
+**Together:** keep or revert from those numbers — not from “reward looked bigger.”
 
-Then say, in five lines: what you changed, what you did not touch, how to resume learn, what number should move first (trade WR, not reward).
+Then five lines to Mark: what changed, what was not touched, who trains next, which number must move first (**trade WR**, not reward).
