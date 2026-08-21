@@ -82,11 +82,19 @@ def read_csv_rows(path: Path) -> list[dict]:
 def ensure_live_server() -> None:
     """Training can open the HUD itself so the page is not a blank 404."""
     try:
+        from rl.live_io import open_live_browser
         from serve_goal import start_in_background
 
         start_in_background()
+        open_live_browser()
     except Exception as exc:
         print(f"live server not started: {exc}")
+        try:
+            from rl.live_io import open_live_browser
+
+            open_live_browser()
+        except Exception:
+            pass
 
 
 def save_ckpt(
