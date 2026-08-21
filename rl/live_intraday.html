@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>Goal training — live intra-day</title>
+  <style>
+    body { background:#111; color:#f2f2f2; font-family: Segoe UI, Arial, sans-serif;
+           max-width: 1060px; margin: 20px auto; font-size: 20px; line-height: 1.4; }
+    h1 { font-size: 34px; margin: 0 0 8px; }
+    .note { color:#9ad; font-size: 18px; }
+    .live { color:#3cff8a; font-weight: 700; }
+    .grid { display:grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0; }
+    .card { background:#1b1b1b; border:1px solid #333; border-radius: 12px; padding: 14px 16px; }
+    .label { color:#aaa; font-size: 16px; }
+    .val { font-size: 34px; font-weight: 700; margin-top: 4px; }
+    .good { color:#3cff8a; } .bad { color:#ff5c5c; } .mid { color:#ffb020; }
+    .barwrap { background:#222; border-radius: 10px; height: 18px; overflow: hidden; margin-top: 8px; }
+    .bar { height: 100%; width: 0; background:#3cff8a; }
+    .bar.risk { background:#ff5c5c; }
+    canvas { width:100%; height:220px; background:#1b1b1b; border:1px solid #333; border-radius:12px; }
+    .trades { font-size: 18px; color:#ddd; min-height: 2em; }
+    .loss-grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .cluster { display:flex; justify-content:space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #2a2a2a; font-size: 17px; }
+    .cluster b { color:#ff5c5c; }
+    h2 { font-size: 22px; margin: 22px 0 8px; }
+    .knobs { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .knob { background:#1b1b1b; border:1px solid #333; border-radius: 12px; padding: 12px 14px; }
+    .knob label { display:flex; justify-content:space-between; font-size: 17px; }
+    input[type=range] { width:100%; margin-top: 8px; }
+    input[type=range]:disabled { opacity: 0.45; }
+    .applied { color:#3cff8a; font-size: 16px; }
+    #ladder-box { display:none; }
+  </style>
+</head>
+<body>
+  <h1>Right now — this day</h1>
+  <p class="note"><span class="live">LIVE</span> &nbsp; drag sliders. they apply on the next bar. &nbsp;·&nbsp; <span id="when">waiting for training…</span></p>
+
+  <div id="ladder-box">
+    <h2>Risk ladder</h2>
+    <p class="note" id="ladder-note">Pass +2.5% → next day, tighter risk. Hit the wall → back to day 1 and 8%. Same day 100 times with no pass → loop that day again until it passes.</p>
+    <div class="grid">
+      <div class="card"><div class="label">Day goal</div><div class="val good" id="lad-goal">+2.5%</div></div>
+      <div class="card"><div class="label">Risk now</div><div class="val bad" id="lad-risk">—</div></div>
+      <div class="card"><div class="label">Tightest risk so far</div><div class="val mid" id="lad-best">—</div></div>
+      <div class="card"><div class="label">This day try</div><div class="val" id="lad-try">—</div></div>
+      <div class="card"><div class="label">Last result</div><div class="val" id="lad-res">—</div></div>
+      <div class="card"><div class="label">Full resets</div><div class="val mid" id="lad-rst">—</div></div>
+    </div>
+  </div>
+
+  <h2>Tweak rewards now</h2>
+  <p class="applied" id="applied">sliders write to the bot immediately</p>
+  <div class="knobs">
+    <div class="knob"><label>Pass the day <span id="v-pass">1000</span></label>
+      <input id="day_pass_bonus" type="range" min="0" max="2000" step="50" value="1000"/></div>
+    <div class="knob"><label>Per consecutive hit day <span id="v-dstreak">100</span></label>
+      <input id="day_streak_bonus" type="range" min="0" max="400" step="10" value="100"/></div>
+    <div class="knob"><label>Day goal <span id="v-goal">3.0%</span></label>
+      <input id="daily_goal_pct" type="range" min="0.5" max="8" step="0.1" value="3"/></div>
+    <div class="knob"><label>Day risk wall <span id="v-risk">2.5%</span></label>
+      <input id="daily_risk_pct" type="range" min="0.5" max="8" step="0.1" value="2.5"/></div>
+    <div class="knob"><label>Winner + CCI 100 bonus <span id="v-c1">0.04</span></label>
+      <input id="cci_bonus_small" type="range" min="0" max="0.3" step="0.01" value="0.04"/></div>
+    <div class="knob"><label>Winner + CCI 140 bonus <span id="v-c2">0.08</span></label>
+      <input id="cci_bonus_big" type="range" min="0" max="0.4" step="0.01" value="0.08"/></div>
+    <div class="knob"><label>Better-than-last-win bonus <span id="v-win">0.03</span></label>
+      <input id="win_improve_bonus" type="range" min="0" max="0.2" step="0.01" value="0.03"/></div>
+    <div class="knob"><label>Goal streak bonus <span id="v-st">0.45</span></label>
+      <input id="goal_streak_bonus" type="range" min="0" max="2" step="0.05" value="0.45"/></div>
+    <div class="knob"><label>Breach penalty <span id="v-br">1.00</span></label>
+      <input id="breach_penalty" type="range" min="0" max="3" step="0.05" value="1"/></div>
+    <div class="knob"><label>CCI high level <span id="v-lv">140</span></label>
+      <input id="cci_bonus_high" type="range" min="100" max="220" step="5" value="140"/></div>
+    <div class="knob"><label>Pay when target is hit <span id="v-tc">0.60</span></label>
+      <input id="target_complete_bonus" type="range" min="0" max="3" step="0.05" value="0.60"/></div>
+    <div class="knob"><label>Pay when win rate goes up <span id="v-wr">0.20</span></label>
+      <input id="win_rate_improve_bonus" type="range" min="0" max="2" step="0.05" value="0.20"/></div>
+    <div class="knob"><label>Win the day with 2× avg lot <span id="v-dl">0.35</span></label>
+      <input id="double_lot_win_bonus" type="range" min="0" max="3" step="0.05" value="0.35"/></div>
+    <div class="knob"><label>Stay inside half daily risk <span id="v-hr">0.25</span></label>
+      <input id="half_risk_bonus" type="range" min="0" max="2" step="0.05" value="0.25"/></div>
+    <div class="knob"><label>No green trade this minute: chance <span id="v-ibc">60%</span></label>
+      <input id="idle_multi_block_chance" type="range" min="0" max="1" step="0.05" value="0.60"/></div>
+    <div class="knob"><label>No green trade this minute: penalty <span id="v-ibp">0.40</span></label>
+      <input id="idle_multi_block_penalty" type="range" min="0" max="2" step="0.05" value="0.40"/></div>
+    <div class="knob"><label>Close a trade ≥ 20% of goal <span id="v-fat">1.50</span></label>
+      <input id="fat_close_bonus" type="range" min="0" max="4" step="0.05" value="1.50"/></div>
+    <div class="knob"><label>Open outside London or New York <span id="v-off">0.08</span></label>
+      <input id="off_session_open_penalty" type="range" min="0" max="0.5" step="0.01" value="0.08"/></div>
+    <div class="knob"><label>Win during London–NY overlap <span id="v-ov">0.35</span></label>
+      <input id="overlap_win_bonus" type="range" min="0" max="2" step="0.05" value="0.35"/></div>
+  </div>
+  <p class="note" id="stop-note">Target and risk do <b>not</b> stop the day. The bot keeps trading.</p>
+  <h2>Add a reward mid-session</h2>
+  <div class="card" style="margin-bottom:14px;">
+    <p>Name &nbsp; <input id="ex-id" value="my bonus" style="font-size:18px; padding:6px; width:160px;"/></p>
+    <p>When
+      <select id="ex-when" style="font-size:18px; padding:6px;">
+        <option value="target_hit">target is hit</option>
+        <option value="risk_hit">risk wall is hit</option>
+        <option value="trade_win">a trade wins</option>
+        <option value="trade_loss">a trade loses</option>
+        <option value="win_rate_up">win rate improves</option>
+        <option value="eod">end of day</option>
+        <option value="eod_goal">end of day and goal done</option>
+        <option value="double_lot_win">won day with 2× avg lot</option>
+        <option value="half_risk">never passed half risk</option>
+        <option value="idle_multi_block">no green trade this minute</option>
+        <option value="fat_close">closed a fat trade (20% of goal)</option>
+        <option value="off_session_open">opened outside London or New York</option>
+        <option value="overlap_win">won during London–NY overlap</option>
+      </select>
+      &nbsp; Amount
+      <input id="ex-amt" type="number" step="0.05" value="0.20" style="font-size:18px; width:90px; padding:6px;"/>
+      &nbsp; <button id="ex-add" style="font-size:18px; padding:6px 14px;">Add now</button>
+    </p>
+    <div id="ex-list" class="note">no extra rewards yet</div>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="label">This day P&amp;L</div><div class="val" id="marked">—</div></div>
+    <div class="card"><div class="label" id="ofgoal-lab">Of the +3% goal</div><div class="val mid" id="ofgoal">—</div>
+      <div class="barwrap"><div class="bar" id="goalbar"></div></div></div>
+    <div class="card"><div class="label" id="ofrisk-lab">Of the -2.5% wall</div><div class="val bad" id="ofrisk">—</div>
+      <div class="barwrap"><div class="bar risk" id="riskbar"></div></div></div>
+    <div class="card"><div class="label">Open trades</div><div class="val" id="npos">—</div></div>
+    <div class="card"><div class="label">Bar in the day</div><div class="val" id="bar">—</div></div>
+    <div class="card"><div class="label">Account now</div><div class="val" id="eq">—</div></div>
+    <div class="card"><div class="label">Won trades</div><div class="val mid" id="wr-trades">—</div>
+      <div class="note" id="wr-trades-n"></div></div>
+    <div class="card"><div class="label">Won days</div><div class="val good" id="wr-days">—</div>
+      <div class="note" id="wr-days-n">hit target, no breach</div></div>
+  </div>
+  <div class="card trades" id="trades">no open trades</div>
+
+  <h2>All finished days</h2>
+  <canvas id="chart" width="1000" height="220"></canvas>
+
+  <h2>Where the losses come from</h2>
+  <p class="note" id="loss-note">Closed trades only. Recurring = same symbol + set + side + session on many days. Starts after this restart.</p>
+  <div class="grid">
+    <div class="card"><div class="label">Closed trades</div><div class="val" id="loss-n">—</div></div>
+    <div class="card"><div class="label">Winners vs losers</div><div class="val mid" id="loss-wl">—</div></div>
+    <div class="card"><div class="label">Won $ vs lost $</div><div class="val bad" id="loss-cash">—</div></div>
+  </div>
+  <div class="loss-grid">
+    <div class="card"><div class="label">Lost dollars by symbol</div><canvas id="loss-sym" width="480" height="180"></canvas></div>
+    <div class="card"><div class="label">Lost dollars by set</div><canvas id="loss-set" width="480" height="180"></canvas></div>
+    <div class="card"><div class="label">Lost dollars by session</div><canvas id="loss-ses" width="480" height="180"></canvas></div>
+    <div class="card"><div class="label">Lost dollars by side</div><canvas id="loss-side" width="480" height="180"></canvas></div>
+  </div>
+  <h2>Recurring loss clusters</h2>
+  <p class="note">Ranked by lost dollars × days seen. The same door, over and over.</p>
+  <div class="card" id="loss-top">waiting for closed trades…</div>
+<script>
+const GOAL = 3, RISK = 2.5;
+let lastN = 0;
+let ladderOn = false;
+let learnOn = false;
+let goalLine = 3;
+let riskLine = 2.5;
+
+function parseCsv(text) {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.length < 2) return [];
+  const keys = lines[0].split(",");
+  return lines.slice(1).map(line => {
+    const cols = line.split(",");
+    const row = {};
+    keys.forEach((k, i) => row[k] = cols[i]);
+    return row;
+  });
+}
+
+function draw(rows) {
+  const c = document.getElementById("chart");
+  const ctx = c.getContext("2d");
+  const w = c.width, h = c.height;
+  ctx.fillStyle = "#1b1b1b";
+  ctx.fillRect(0, 0, w, h);
+  const ys = rows.map(r => Number(r.goal_pct));
+  if (!ys.length) return;
+  const min = Math.min(-8.5, ...ys), max = Math.max(3.5, ...ys);
+  const x = i => 20 + (w - 40) * i / Math.max(ys.length - 1, 1);
+  const y = v => 16 + (h - 32) * (1 - (v - min) / (max - min));
+  ctx.strokeStyle = "#3cff8a"; ctx.beginPath(); ctx.moveTo(20, y(goalLine)); ctx.lineTo(w-20, y(goalLine)); ctx.stroke();
+  ctx.strokeStyle = "#ff5c5c"; ctx.beginPath(); ctx.moveTo(20, y(-riskLine)); ctx.lineTo(w-20, y(-riskLine)); ctx.stroke();
+  ctx.strokeStyle = "#6aa0ff"; ctx.lineWidth = 2; ctx.beginPath();
+  ys.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+  ctx.stroke();
+}
+
+function bars(canvasId, items) {
+  const c = document.getElementById(canvasId);
+  const ctx = c.getContext("2d");
+  const w = c.width, h = c.height;
+  ctx.fillStyle = "#1b1b1b";
+  ctx.fillRect(0, 0, w, h);
+  if (!items || !items.length) return;
+  const max = Math.max(...items.map(x => x.lost), 1);
+  const rowH = Math.min(28, (h - 16) / items.length);
+  items.forEach((item, i) => {
+    const y = 12 + i * rowH;
+    const bw = (w - 140) * item.lost / max;
+    ctx.fillStyle = "#ff5c5c";
+    ctx.fillRect(120, y, Math.max(2, bw), rowH - 6);
+    ctx.fillStyle = "#ddd";
+    ctx.font = "14px Segoe UI, Arial";
+    ctx.textAlign = "right";
+    ctx.fillText(item.key, 112, y + rowH - 10);
+    ctx.textAlign = "left";
+    ctx.fillText(item.share + "%", 128 + bw, y + rowH - 10);
+  });
+}
+
+function drawLosses(snap) {
+  const s = (snap && (snap.this_epoch && snap.this_epoch.n_trades ? snap.this_epoch : snap.all)) || {};
+  const all = (snap && snap.all) || {};
+  if (!all.n_trades) {
+    document.getElementById("loss-note").textContent = "No closed trades logged yet. They start after this restart.";
+    return;
+  }
+  document.getElementById("loss-note").textContent =
+    "Epoch " + (snap.epoch ?? "—") + " on screen. Recurring uses every logged trade. Bars = share of lost dollars.";
+  document.getElementById("loss-n").textContent = String(all.n_trades);
+  document.getElementById("loss-wl").textContent = (all.n_win || 0) + " / " + (all.n_loss || 0);
+  document.getElementById("loss-cash").textContent =
+    "+" + Math.round(all.won_cash || 0).toLocaleString() + "  /  −" + Math.round(all.lost_cash || 0).toLocaleString();
+  bars("loss-sym", all.by_symbol || []);
+  bars("loss-set", all.by_set || []);
+  bars("loss-ses", all.by_session || []);
+  bars("loss-side", all.by_side || []);
+  const top = all.clusters || [];
+  const box = document.getElementById("loss-top");
+  if (!top.length) {
+    box.textContent = "no losing clusters yet";
+    return;
+  }
+  box.innerHTML = top.map(x =>
+    `<div class="cluster"><span>${x.key}  ·  ${x.days} days  ·  ${x.n_loss} losers  ·  net ${(((x.net!=null?x.net:(x.won||0)-(x.lost||0))>=0)?"+":"") + Math.round(x.net!=null?x.net:(x.won||0)-(x.lost||0))}</span><b>${x.share}% of lost $</b></div>`
+  ).join("");
+}
+
+function cls(v, good, bad) {
+  if (v >= good) return "val good";
+  if (v <= bad) return "val bad";
+  return "val mid";
+}
+
+function resClass(r) {
+  if (r === "PASS") return "val good";
+  if (r === "FAIL") return "val bad";
+  return "val mid";
+}
+
+async function tick() {
+  const t = Date.now();
+  try {
+    const live = await fetch("live.json?t=" + t, { cache: "no-store" }).then(r => r.json());
+    ladderOn = live.mode === "ladder";
+    learnOn = live.mode === "learn";
+    if (live.goal_line_pct != null) goalLine = Number(live.goal_line_pct);
+    if (live.risk_line_pct != null) riskLine = Number(live.risk_line_pct);
+    document.getElementById("ladder-box").style.display = (ladderOn || learnOn) ? "" : "none";
+    document.getElementById("ladder-note").textContent = learnOn
+      ? "Learn mode: US30 only. Wakes every 1 minute. New opens only in London or New York. Wait/close always allowed. If a lock shuts a side, that open trade is closed. 5m SMA(1) above SMA(1)+2: cannot close a buy. Below: cannot close a sell. 5m CCI 30 and 100 above their SMA(1)+1 and +50: cannot close a buy. Below SMA(1)+1 and −50: cannot close a sell. 5m CCI 10 and 100 both below 0: cannot buy. Both above 0: cannot sell. +1000 for passing the day. +100 extra for each consecutive hit day. A day that does not hit the target (or hits the wall) gets no bonuses. Penalties still count. A won day cannot finish below 0. A lost day cannot finish above 0. Won day with a shallower hole than the last 5 days: +80. Shallower than the last 20: +200. Hit +2.5% then flatten and stop. Going over the target has no extra penalty. A trade down 10% of daily risk is auto-closed (-10). Open while a lock is on and close green above today's average win: +80. Open with no lock on: -2. CCI 30 and 100 both above +50 on 1m and 15m (buy) or both below −50 (sell), close above today's average win: +8. Green closes and add-to-winner do not pay in learn. Close a buy while 5m SMA(1) is above SMA(1)+1 costs 8; vs +4 costs 2. If 15m agrees too, add 80 / 20. Sit tax is off. Day stops at target or risk."
+      : "Pass +2.5% then tighter risk. Hit the wall then back to day 1 and 8%. Same day 100 times then loop that day again.";
+    document.getElementById("daily_goal_pct").disabled = ladderOn || learnOn;
+    document.getElementById("daily_risk_pct").disabled = ladderOn || learnOn;
+    document.getElementById("stop-note").innerHTML = (ladderOn || learnOn)
+      ? "Goal and risk are locked. The day <b>stops</b> when it hits either line."
+      : "Target and risk do <b>not</b> stop the day. The bot keeps trading.";
+    if (ladderOn || learnOn) {
+      document.getElementById("lad-goal").textContent = "+" + goalLine.toFixed(1) + "%";
+      document.getElementById("lad-risk").textContent = "-" + riskLine.toFixed(1) + "%";
+      document.getElementById("lad-best").textContent = "-" + Number(live.best_risk_pct || riskLine).toFixed(1) + "%";
+      document.getElementById("lad-try").textContent = (live.try_n || 0) + " / " + (live.stuck_n || 100);
+      const res = live.result || "trying";
+      const resEl = document.getElementById("lad-res");
+      resEl.textContent = res;
+      resEl.className = resClass(res);
+      document.getElementById("lad-rst").textContent = String(live.resets || 0);
+      document.getElementById("daily_goal_pct").value = goalLine;
+      document.getElementById("daily_risk_pct").value = riskLine;
+      labels();
+    }
+    document.getElementById("ofgoal-lab").textContent = "Of the +" + goalLine.toFixed(1) + "% goal";
+    document.getElementById("ofrisk-lab").textContent = "Of the -" + riskLine.toFixed(1) + "% wall";
+    const pct = Number(live.marked_pct ?? live.goal_pct ?? 0);
+    const g = Math.max(0, Math.min(150, 100 * Number(live.goal_frac || 0)));
+    const rk = Math.max(0, Math.min(100, 100 * Number(live.risk_frac || 0)));
+    const marked = document.getElementById("marked");
+    marked.textContent = (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%";
+    marked.className = cls(pct, goalLine, -riskLine);
+    document.getElementById("ofgoal").textContent = Math.round(g) + "%";
+    document.getElementById("goalbar").style.width = Math.min(100, g) + "%";
+    document.getElementById("ofrisk").textContent = Math.round(rk) + "%";
+    document.getElementById("riskbar").style.width = rk + "%";
+    document.getElementById("npos").textContent = String(live.n_pos ?? 0);
+    document.getElementById("bar").textContent = (live.bar ?? 0) + " / " + (live.bars ?? 0);
+    document.getElementById("eq").textContent = "$" + Number(live.equity || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+    const trades = live.trades || [];
+    document.getElementById("trades").textContent = trades.length
+      ? trades.map(x => x.side.toUpperCase() + " " + x.symbol + " set" + x.set + "  " + x.lots).join("   ·   ")
+      : "no open trades";
+    const tw = Number(live.trade_wins || 0), tn = Number(live.trade_n || 0);
+    const dw = Number(live.day_wins || 0), dn = Number(live.day_n || 0);
+    document.getElementById("wr-trades").textContent = tn ? (100 * tw / tn).toFixed(0) + "%" : "—";
+    document.getElementById("wr-trades-n").textContent = tn ? (tw + " / " + tn) : "no closed trades yet";
+    document.getElementById("wr-days").textContent = dn ? (100 * dw / dn).toFixed(0) + "%" : "—";
+    document.getElementById("wr-days-n").textContent = dn
+      ? (dw + " / " + dn + "  hit target, no breach")
+      : "hit target, no breach";
+    const place = live.n_days ? ("day " + ((live.day_i || 0) + 1) + "/" + live.n_days) : ("epoch " + live.epoch);
+    document.getElementById("when").textContent = "day " + live.day + "   " + place;
+  } catch (e) {
+    document.getElementById("when").textContent = "waiting for training ticks…";
+  }
+  try {
+    const csvName = learnOn ? "learn.csv" : (ladderOn ? "ladder.csv" : "eod.csv");
+    const rows = parseCsv(await fetch(csvName + "?t=" + t, { cache: "no-store" }).then(r => r.text()));
+    if (rows.length && rows.length !== lastN) {
+      lastN = rows.length;
+      draw(rows);
+    } else if (rows.length && lastN === 0) {
+      lastN = rows.length;
+      draw(rows);
+    }
+  } catch (e) {}
+  try {
+    const snap = await fetch("losses.json?t=" + t, { cache: "no-store" }).then(r => r.json());
+    drawLosses(snap);
+  } catch (e) {}
+}
+
+let extras = [];
+
+function renderExtras() {
+  const box = document.getElementById("ex-list");
+  if (!extras.length) {
+    box.textContent = "no extra rewards yet";
+    return;
+  }
+  box.innerHTML = extras.map((x, i) =>
+    `<div>${x.id}  →  ${x.when}  →  ${x.amount}  <button data-i="${i}" class="ex-del">remove</button></div>`
+  ).join("");
+  box.querySelectorAll(".ex-del").forEach(btn => {
+    btn.onclick = () => { extras.splice(Number(btn.dataset.i), 1); renderExtras(); pushSoon(); };
+  });
+}
+
+function labels() {
+  document.getElementById("v-pass").textContent = document.getElementById("day_pass_bonus").value;
+  document.getElementById("v-dstreak").textContent = document.getElementById("day_streak_bonus").value;
+  document.getElementById("v-goal").textContent = Number(document.getElementById("daily_goal_pct").value).toFixed(1) + "%";
+  document.getElementById("v-risk").textContent = Number(document.getElementById("daily_risk_pct").value).toFixed(1) + "%";
+  document.getElementById("v-c1").textContent = Number(document.getElementById("cci_bonus_small").value).toFixed(2);
+  document.getElementById("v-c2").textContent = Number(document.getElementById("cci_bonus_big").value).toFixed(2);
+  document.getElementById("v-win").textContent = Number(document.getElementById("win_improve_bonus").value).toFixed(2);
+  document.getElementById("v-st").textContent = Number(document.getElementById("goal_streak_bonus").value).toFixed(2);
+  document.getElementById("v-br").textContent = Number(document.getElementById("breach_penalty").value).toFixed(2);
+  document.getElementById("v-lv").textContent = document.getElementById("cci_bonus_high").value;
+  document.getElementById("v-tc").textContent = Number(document.getElementById("target_complete_bonus").value).toFixed(2);
+  document.getElementById("v-wr").textContent = Number(document.getElementById("win_rate_improve_bonus").value).toFixed(2);
+  document.getElementById("v-dl").textContent = Number(document.getElementById("double_lot_win_bonus").value).toFixed(2);
+  document.getElementById("v-hr").textContent = Number(document.getElementById("half_risk_bonus").value).toFixed(2);
+  document.getElementById("v-ibc").textContent = Math.round(100 * Number(document.getElementById("idle_multi_block_chance").value)) + "%";
+  document.getElementById("v-ibp").textContent = Number(document.getElementById("idle_multi_block_penalty").value).toFixed(2);
+  document.getElementById("v-fat").textContent = Number(document.getElementById("fat_close_bonus").value).toFixed(2);
+  document.getElementById("v-off").textContent = Number(document.getElementById("off_session_open_penalty").value).toFixed(2);
+  document.getElementById("v-ov").textContent = Number(document.getElementById("overlap_win_bonus").value).toFixed(2);
+}
+
+function currentRewards() {
+  const body = {
+    day_pass_bonus: Number(document.getElementById("day_pass_bonus").value),
+    day_streak_bonus: Number(document.getElementById("day_streak_bonus").value),
+    cci_bonus_small: Number(document.getElementById("cci_bonus_small").value),
+    cci_bonus_big: Number(document.getElementById("cci_bonus_big").value),
+    win_improve_bonus: Number(document.getElementById("win_improve_bonus").value),
+    goal_streak_bonus: Number(document.getElementById("goal_streak_bonus").value),
+    breach_penalty: Number(document.getElementById("breach_penalty").value),
+    cci_bonus_high: Number(document.getElementById("cci_bonus_high").value),
+    cci_bonus_level: 100,
+    target_complete_bonus: Number(document.getElementById("target_complete_bonus").value),
+    win_rate_improve_bonus: Number(document.getElementById("win_rate_improve_bonus").value),
+    double_lot_win_bonus: Number(document.getElementById("double_lot_win_bonus").value),
+    half_risk_bonus: Number(document.getElementById("half_risk_bonus").value),
+    idle_multi_block_chance: Number(document.getElementById("idle_multi_block_chance").value),
+    idle_multi_block_penalty: Number(document.getElementById("idle_multi_block_penalty").value),
+    fat_close_bonus: Number(document.getElementById("fat_close_bonus").value),
+    fat_close_frac: 0.20,
+    off_session_open_penalty: Number(document.getElementById("off_session_open_penalty").value),
+    overlap_win_bonus: Number(document.getElementById("overlap_win_bonus").value),
+    stop_on_target: 0,
+    stop_on_risk: 0,
+    extras: extras,
+  };
+  if (!ladderOn && !learnOn) {
+    body.daily_goal_pct = Number(document.getElementById("daily_goal_pct").value) / 100;
+    body.daily_risk_pct = Number(document.getElementById("daily_risk_pct").value) / 100;
+  }
+  return body;
+}
+
+let pushTimer = null;
+function pushSoon() {
+  labels();
+  document.getElementById("applied").textContent = "saving…";
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(async () => {
+    try {
+      await fetch("/rewards.json", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(currentRewards()),
+      });
+      document.getElementById("applied").textContent = "on the next bar";
+    } catch (e) {
+      document.getElementById("applied").textContent = "open http://127.0.0.1:8766/live.html to move sliders";
+    }
+  }, 80);
+}
+
+async function pullRewards() {
+  try {
+    const r = await fetch("/rewards.json?t=" + Date.now(), { cache: "no-store" }).then(x => x.json());
+    if (!ladderOn && !learnOn) {
+      document.getElementById("daily_goal_pct").value = r.daily_goal_pct * 100;
+      document.getElementById("daily_risk_pct").value = r.daily_risk_pct * 100;
+    }
+    if (r.day_pass_bonus != null) document.getElementById("day_pass_bonus").value = r.day_pass_bonus;
+    if (r.day_streak_bonus != null) document.getElementById("day_streak_bonus").value = r.day_streak_bonus;
+    document.getElementById("cci_bonus_small").value = r.cci_bonus_small;
+    document.getElementById("cci_bonus_big").value = r.cci_bonus_big;
+    document.getElementById("win_improve_bonus").value = r.win_improve_bonus;
+    document.getElementById("goal_streak_bonus").value = r.goal_streak_bonus;
+    document.getElementById("breach_penalty").value = r.breach_penalty;
+    document.getElementById("cci_bonus_high").value = r.cci_bonus_high;
+    if (r.target_complete_bonus != null) document.getElementById("target_complete_bonus").value = r.target_complete_bonus;
+    if (r.win_rate_improve_bonus != null) document.getElementById("win_rate_improve_bonus").value = r.win_rate_improve_bonus;
+    if (r.double_lot_win_bonus != null) document.getElementById("double_lot_win_bonus").value = r.double_lot_win_bonus;
+    if (r.half_risk_bonus != null) document.getElementById("half_risk_bonus").value = r.half_risk_bonus;
+    if (r.idle_multi_block_chance != null) document.getElementById("idle_multi_block_chance").value = r.idle_multi_block_chance;
+    if (r.idle_multi_block_penalty != null) document.getElementById("idle_multi_block_penalty").value = r.idle_multi_block_penalty;
+    if (r.fat_close_bonus != null) document.getElementById("fat_close_bonus").value = r.fat_close_bonus;
+    if (r.off_session_open_penalty != null) document.getElementById("off_session_open_penalty").value = r.off_session_open_penalty;
+    if (r.overlap_win_bonus != null) document.getElementById("overlap_win_bonus").value = r.overlap_win_bonus;
+    extras = Array.isArray(r.extras) ? r.extras : [];
+    renderExtras();
+    labels();
+  } catch (e) {}
+}
+
+["day_pass_bonus","day_streak_bonus","daily_goal_pct","daily_risk_pct","cci_bonus_small","cci_bonus_big","win_improve_bonus","goal_streak_bonus","breach_penalty","cci_bonus_high","target_complete_bonus","win_rate_improve_bonus","double_lot_win_bonus","half_risk_bonus","idle_multi_block_chance","idle_multi_block_penalty","fat_close_bonus","off_session_open_penalty","overlap_win_bonus"]
+  .forEach(id => document.getElementById(id).addEventListener("input", pushSoon));
+
+document.getElementById("ex-add").onclick = () => {
+  extras.push({
+    id: document.getElementById("ex-id").value || "extra",
+    when: document.getElementById("ex-when").value,
+    amount: Number(document.getElementById("ex-amt").value || 0),
+  });
+  renderExtras();
+  pushSoon();
+};
+
+setInterval(tick, 200);
+pullRewards();
+tick();
+</script>
+</body>
+</html>

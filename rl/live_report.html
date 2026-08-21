@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>Goal training — live</title>
+  <style>
+    body { background:#111; color:#f2f2f2; font-family: Segoe UI, Arial, sans-serif;
+           max-width: 1060px; margin: 20px auto; font-size: 20px; line-height: 1.4; }
+    h1 { font-size: 34px; margin: 0 0 8px; }
+    .note { color:#9ad; font-size: 18px; }
+    .live { color:#3cff8a; font-weight: 700; }
+    .grid { display:grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0; }
+    .card { background:#1b1b1b; border:1px solid #333; border-radius: 12px; padding: 14px 16px;
+            transition: outline 0.2s; }
+    .card.flash { outline: 2px solid #3cff8a; }
+    .label { color:#aaa; font-size: 16px; }
+    .val { font-size: 32px; font-weight: 700; margin-top: 4px; }
+    .good { color:#3cff8a; } .bad { color:#ff5c5c; } .mid { color:#ffb020; }
+    canvas { width:100%; height:240px; background:#1b1b1b; border:1px solid #333; border-radius:12px; }
+    img { width:100%; margin: 14px 0 0; border:1px solid #333; border-radius: 8px; }
+    h2 { font-size: 22px; margin: 22px 0 8px; }
+  </style>
+</head>
+<body>
+  <h1>End of day — 3% goal / 2.5% risk</h1>
+  <p class="note"><span class="live">LIVE</span> &nbsp; updates as each day finishes &nbsp;·&nbsp; <span id="when">waiting…</span></p>
+  <div class="grid">
+    <div class="card" id="c-n"><div class="label">Days trained</div><div class="val" id="n">—</div></div>
+    <div class="card" id="c-hit"><div class="label">Won days</div><div class="val good" id="hit">—</div></div>
+    <div class="card" id="c-trades"><div class="label">Won trades</div><div class="val mid" id="trades-wr">—</div></div>
+    <div class="card" id="c-breach"><div class="label">Hit the risk wall</div><div class="val bad" id="breach">—</div></div>
+    <div class="card" id="c-last"><div class="label">Last day</div><div class="val" id="last">—</div></div>
+    <div class="card" id="c-streak"><div class="label">Streak</div><div class="val mid" id="streak">—</div></div>
+    <div class="card" id="c-eq"><div class="label">Account</div><div class="val" id="eq">—</div></div>
+  </div>
+  <h2>Each day’s %  (green +3%, red -2.5%)</h2>
+  <canvas id="chart" width="1000" height="240"></canvas>
+  <h2>Saved pictures</h2>
+  <img data-src="eod_pct.png" alt="end of day %"/>
+  <img data-src="hit_rate.png" alt="hit rate"/>
+  <img data-src="streak.png" alt="streak"/>
+  <img data-src="reward.png" alt="reward"/>
+  <img data-src="equity.png" alt="equity"/>
+<script>
+const GOAL = 3, RISK = -2.5;
+let lastN = 0;
+let lastImg = 0;
+
+function parseCsv(text) {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.length < 2) return [];
+  const keys = lines[0].split(",");
+  return lines.slice(1).map(line => {
+    const cols = line.split(",");
+    const row = {};
+    keys.forEach((k, i) => row[k] = cols[i]);
+    return row;
+  });
+}
+
+function draw(rows) {
+  const c = document.getElementById("chart");
+  const ctx = c.getContext("2d");
+  const w = c.width, h = c.height;
+  ctx.fillStyle = "#1b1b1b";
+  ctx.fillRect(0, 0, w, h);
+  const ys = rows.map(r => Number(r.goal_pct));
+  if (!ys.length) return;
+  const min = Math.min(-3.5, ...ys), max = Math.max(3.5, ...ys);
+  const x = i => 20 + (w - 40) * i / Math.max(ys.length - 1, 1);
+  const y = v => 16 + (h - 32) * (1 - (v - min) / (max - min));
+  ctx.strokeStyle = "#3cff8a"; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(20, y(GOAL)); ctx.lineTo(w - 20, y(GOAL)); ctx.stroke();
+  ctx.strokeStyle = "#ff5c5c";
+  ctx.beginPath(); ctx.moveTo(20, y(RISK)); ctx.lineTo(w - 20, y(RISK)); ctx.stroke();
+  ctx.strokeStyle = "#555";
+  ctx.beginPath(); ctx.moveTo(20, y(0)); ctx.lineTo(w - 20, y(0)); ctx.stroke();
+  ctx.strokeStyle = "#6aa0ff"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ys.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+  ctx.stroke();
+}
+
+function setText(id, text, cls) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  if (cls) el.className = "val " + cls;
+}
+
+function flash(id) {
+  const el = document.getElementById(id);
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 250);
+}
+
+async function tick() {
+  try {
+    let rows = [];
+    for (const name of ["learn.csv", "ladder.csv", "eod.csv"]) {
+      const res = await fetch(name + "?t=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) continue;
+      rows = parseCsv(await res.text());
+      if (rows.length) break;
+    }
+    if (!rows.length) return;
+    const last = rows[rows.length - 1];
+    const n = rows.length;
+    const hits = rows.filter(r => Number(r.hit) === 1).length;
+    const br = rows.filter(r => Number(r.breach) === 1).length;
+    const pct = Number(last.goal_pct);
+    const tw = Number(last.trade_wins || 0), tn = Number(last.trade_n || 0);
+    setText("n", String(n));
+    setText("hit", hits + "  (" + (100 * hits / n).toFixed(1) + "%)", "good");
+    setText("trades-wr", tn ? tw + " / " + tn + "  (" + (100 * tw / tn).toFixed(1) + "%)" : "—", "mid");
+    setText("breach", br + "  (" + (100 * br / n).toFixed(1) + "%)", "bad");
+    setText("last", (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%", pct >= 3 ? "good" : pct <= -2.5 ? "bad" : "mid");
+    setText("streak", last.streak, "mid");
+    setText("eq", "$" + Number(last.equity).toLocaleString(undefined, { maximumFractionDigits: 0 }));
+    document.getElementById("when").textContent = "day " + last.day + "   epoch " + last.epoch + "   " + n + " days";
+    draw(rows);
+    if (n !== lastN) {
+      lastN = n;
+      ["c-n", "c-last", "c-eq", "c-hit", "c-trades", "c-breach", "c-streak"].forEach(flash);
+    }
+    const now = Date.now();
+    if (now - lastImg > 8000) {
+      lastImg = now;
+      document.querySelectorAll("img[data-src]").forEach(img => {
+        img.src = img.dataset.src + "?t=" + now;
+      });
+    }
+  } catch (err) {
+    document.getElementById("when").textContent = "open http://127.0.0.1:8765/live.html";
+  }
+}
+
+setInterval(tick, 400);
+tick();
+</script>
+</body>
+</html>
