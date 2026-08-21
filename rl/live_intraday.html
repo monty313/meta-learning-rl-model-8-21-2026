@@ -30,11 +30,18 @@
     input[type=range]:disabled { opacity: 0.45; }
     .applied { color:#3cff8a; font-size: 16px; }
     #ladder-box { display:none; }
+    #warn { display:none; background:#3a2200; border:1px solid #ffb020; color:#ffb020;
+            border-radius:12px; padding:12px 16px; font-size:20px; margin: 12px 0; }
+    #beat { color:#3cff8a; font-size: 22px; font-weight: 700; }
   </style>
 </head>
 <body>
   <h1>Right now — this day</h1>
-  <p class="note"><span class="live">LIVE</span> &nbsp; drag sliders. they apply on the next bar. &nbsp;·&nbsp; <span id="when" style="font-size:28px;color:#3cff8a">waiting for training… if this never changes, open runs/goal/live.html</span></p>
+  <p class="note"><span class="live">LIVE</span> &nbsp; <span id="beat">page …</span>
+     &nbsp;·&nbsp; <span id="when">waiting for a training tick…</span></p>
+  <p id="warn">No new tick in 8s. Start learn in this same folder:
+    python run_goal.py --learn --resume --days 400 --epochs 200 --plot-every 16 --workers 2
+    Then hard-refresh this page (Ctrl+F5). Stop the old serve_goal.py first.</p>
 
   <div id="ladder-box">
     <h2>Risk ladder</h2>
@@ -253,6 +260,18 @@ function resClass(r) {
   return "val mid";
 }
 
+let pageTick = 0;
+let lastDataAt = 0;
+let lastHudTick = -1;
+
+setInterval(() => {
+  pageTick += 1;
+  const beat = document.getElementById("beat");
+  if (beat) beat.textContent = "page " + pageTick + "  " + new Date().toLocaleTimeString();
+  const warn = document.getElementById("warn");
+  if (warn) warn.style.display = (lastDataAt && (Date.now() - lastDataAt > 8000)) ? "" : "none";
+}, 200);
+
 async function tick() {
   const t = Date.now();
   try {
@@ -267,6 +286,13 @@ async function tick() {
     if (live.day == null && live.mode == null) {
       document.getElementById("when").textContent = "server up. waiting for a training tick…";
       return;
+    }
+    if (live.ts) lastDataAt = Number(live.ts) * 1000;
+    else lastDataAt = Date.now();
+    if (live.hud_tick != null && Number(live.hud_tick) !== lastHudTick) {
+      lastHudTick = Number(live.hud_tick);
+      document.body.style.outline = "3px solid #3cff8a";
+      setTimeout(() => { document.body.style.outline = ""; }, 120);
     }
     ladderOn = live.mode === "ladder";
     learnOn = live.mode === "learn";
@@ -323,7 +349,12 @@ async function tick() {
       ? (dw + " / " + dn + "  hit target, no breach")
       : "hit target, no breach";
     const place = live.n_days ? ("day " + ((live.day_i || 0) + 1) + "/" + live.n_days) : ("epoch " + live.epoch);
-    document.getElementById("when").textContent = "day " + live.day + "   " + place;
+    const age = live.ts ? Math.max(0, (Date.now() / 1000) - Number(live.ts)).toFixed(1) : "?";
+    document.getElementById("when").textContent =
+      "day " + live.day + "  " + place +
+      "  ·  bar " + (live.bar ?? 0) + "/" + (live.bars ?? 0) +
+      "  ·  tick " + (live.hud_tick ?? "—") +
+      "  ·  data " + age + "s ago";
   } catch (e) {
     const el = document.getElementById("when");
     if (!el.textContent.startsWith("day ")) {
