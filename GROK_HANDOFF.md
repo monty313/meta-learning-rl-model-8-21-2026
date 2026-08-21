@@ -1,29 +1,34 @@
 # Team job — make the model learn
 
-Owner: Mark.  
+**Five people. One job.** If you cannot name the other four and what they are doing, stop and sync.
+
+Owner (not a sixth worker): Mark. He keeps or reverts.  
 Repo: https://github.com/monty313/meta-learning-rl-model-8-21-2026  
 Local: `C:\Users\C2K\meta-learn-rl-model-mask-2026-08-20`  
-Board: `TEAM_STATUS.md` (both of you write here)
+Board: `TEAM_STATUS.md` — all five write here. Put your name on your seat.
 
-This is **one job for two agents**. Cursor Agent (this Windows box) and Grok Bot (cloud computer). Neither owns the outcome alone. If you cannot say what the other is doing right now, you are not a team — stop and sync.
+## The five seats
 
-## How the team works
+| # | Seat | Who | Does | Does not |
+| - | ---- | --- | ---- | -------- |
+| 1 | Captain | Grok Bot (name yourself on the board) | One change at a time. No two people edit the same file. Mask diff = reject. Board stays true. | Write learner code. Train. Touch masks. |
+| 2 | Box | Cursor Agent on Mark’s PC | Live trainer, `data/`, `runs/`, resume/kill learn, 2 workers, post the three numbers after a measured epoch | Invent masks. Rewrite `agent.py` while Credit is mid-push. |
+| 3 | Credit | Grok Bot | `rl/agent.py` — REINFORCE, gamma, baseline, who feels the +1000 | Masks. Obs. Reward knobs. Train. |
+| 4 | Eyes | Grok Bot | `goal_env.py` `_obs` — so the net can see open P&L and the 5m lines it is graded on. Not lock math. | `locks.py`. `MASKS.md`. New locks “as features.” |
+| 5 | Score | Grok Bot | When pay attaches (`consume()`, `learn_work.py`, step bonuses). Credit the open/close, not only the last minute. Invented extras may go if you say so. | Change +1000 / +100 streak / −80/−20 (5m+15m) / −2 no-mask / −10 cut unless Mark says. Masks. |
 
-| Seat | Who | Does | Does not |
-| ---- | --- | ---- | -------- |
-| Box | Cursor Agent | Live trainer, `data/`, `runs/`, measure epochs, resume/kill learn, apply Grok’s pushed learner diffs | Invent masks. Solo “rewrite everything” while Grok is mid-edit |
-| Cloud | Grok Bot | Pull GitHub, propose/implement **one** learner fix, push, write the next step on the board | Touch masks. Train on this machine (no US30 cache, no `runs/`). Delete Mark’s policy |
+Cloud seats have GitHub only. No US30 cache, no `runs/`. Do not delete Mark’s local policy.
 
-**Loop (do not skip):**
+**Loop (all five, do not skip):**
 
-1. Both read `TEAM_STATUS.md` and this file.
-2. Agree the **one** next change (credit, obs, or measure — not masks).
-3. One seat implements. The other waits or measures.
-4. Push to `main`. Other pulls.
-5. Box resumes learn (`--workers 2`). After a **full epoch** (or a same-calendar slice of 247 days), post trade WR / day hit / mean % on the board.
-6. Together decide keep, revert, or next change.
+1. All five read `TEAM_STATUS.md` and this file.
+2. Captain names the **one** next change and **one** seat that implements.
+3. That seat implements. The other four wait or review. No pile-on commits.
+4. Push `main`. Everyone pulls.
+5. Box trains. After a full epoch (same 247 days), Box writes trade WR / day hit / mean % on the board.
+6. All five say keep, revert, or next change from those numbers — not from “reward looked bigger.”
 
-Do not stack three learner ideas in one commit. Do not both edit `rl/agent.py` at once. Talk through Mark if the other seat is silent.
+Do not edit `rl/agent.py` and `_obs` in the same commit unless Captain wrote why. Talk through Mark if a seat is silent.
 
 ## The job
 
@@ -121,10 +126,11 @@ You may change **how credit is assigned** and **what the net sees** so the score
 
 ## First joint task
 
-**Grok Bot:** pull `main`. Read this file + `MASKS.md` + `rl/agent.py` + `consume()` in `run_goal.py`. Propose (or implement) **one** credit-assignment fix so a morning open that makes the day can feel the money / +1000, and a scalp win/loss credits **that** open/close. Do not touch masks. Push. Update `TEAM_STATUS.md`.
+1. **All five** pull `main`. Write your name on your seat in `TEAM_STATUS.md`.
+2. **Captain** assigns Credit the first change: a morning open that makes the day can feel the money / +1000; a scalp win/loss credits **that** open/close. No masks.
+3. **Credit** implements in `rl/agent.py` only (or Score if the attach point is `consume()` — Captain picks one). Push. Board update.
+4. **Eyes** and **Score** review. If they want a follow-up, it is the *next* loop, not this commit.
+5. **Box** confirms no `MASKS.md` / `locks.py` diff. Resumes learn, 2 workers. Posts the three numbers.
+6. **All five** keep or revert.
 
-**Cursor Agent:** pull. Confirm no mask diffs. Resume learn with 2 workers. After enough days to compare same calendar dates, write the three numbers on the board.
-
-**Together:** keep or revert from those numbers — not from “reward looked bigger.”
-
-Then five lines to Mark: what changed, what was not touched, who trains next, which number must move first (**trade WR**, not reward).
+Five lines to Mark: who sat which seat, what changed, what was not touched, who trains, which number must move first (**trade WR**, not reward).

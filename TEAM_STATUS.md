@@ -1,18 +1,24 @@
-# Team board
+# Team board — five people, one job
 
-One job: **make the policy learn to trade.** Masks stay frozen.
+Job: **make the policy learn to trade.** Masks stay frozen.
+
+| Seat | Person (write your name) | Status |
+| ---- | ------------------------ | ------ |
+| 1 Captain | | empty |
+| 2 Box | Cursor Agent (this PC) | Live. Checkpoint ~epoch 32. Use 2 workers. |
+| 3 Credit | | empty |
+| 4 Eyes | | empty |
+| 5 Score | | empty |
 
 | | |
 | --- | --- |
 | Last sync | 2026-08-21 |
-| Box (Cursor) | Local trainer. Checkpoint was ~epoch 32. RAM: use 2 workers. |
-| Cloud (Grok Bot) | GitHub copy. No `data/`, no `runs/`. |
-| Next change | Credit assignment (not masks). Grok proposes/implements one fix. Box measures. |
-| Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Stack multiple learner rewrites. |
+| Next change | Captain assigns. First target: credit assignment. Not masks. |
+| Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Two seats, same file, same commit. |
 
 ## Score (same 247 calendar days, last finished epoch)
 
-Fill after a measured epoch. Lifetime 25%/40% is junk — ignore it.
+Lifetime 25%/40% is junk — ignore it.
 
 | epoch | day hit % | mean day % | trade WR % | notes |
 | ----- | --------- | ---------- | ---------- | ----- |
@@ -22,4 +28,4 @@ Fill after a measured epoch. Lifetime 25%/40% is junk — ignore it.
 
 ## Log
 
-- 2026-08-21 Cursor: handoff + board posted. Job is joint. Waiting on Grok for one credit-assignment change.
+- 2026-08-21 Cursor (Box): team is five seats. Waiting for Captain, Credit, Eyes, Score to sign the board.
