@@ -49,15 +49,53 @@ class MaskedPolicy:
         value = float(obs @ self.vw + self.vb)
         return action, logp, value
 
+    def assign_trade_credit(self, batch: list[dict], gamma: float = 0.99) -> np.ndarray:
+        """Who feels the day's money: the open/close, not EOD flatten/wait.
+
+        consume() / goal_env still attach +1000, streak, clamp, and leftover
+        flatten P&L on the last minute. Per-bar goal_frac (the scalp's actual
+        win/loss) sits on WAIT bars while a door is open. Standard
+        G_t = r_t + 0.99 G_{t+1} over 400–800 minutes then gives the last
+        WAIT almost all of the day, and a morning open about 0.99**500 ≈ 0.
+
+        This is a semi-MDP / decision-point return. WAIT is intra-option:
+        each wait stretch (and a terminal WAIT lump) is summed onto the
+        preceding open/close, undiscounted. γ then applies only across
+        those decisions, so a morning open hears a later +1000 in a few
+        hops and a scalp's P&L/slaps stay on that open/close. Pay amounts
+        are not changed. Wait/flatten steps get return 0 so they do not
+        keep the stamp.
+        """
+        n = len(batch)
+        rets = np.zeros(n, dtype=np.float64)
+        if n == 0:
+            return rets
+        rewards = np.array([float(b["reward"]) for b in batch], dtype=np.float64)
+        is_trade = np.array([int(b["action"]) != 0 for b in batch], dtype=bool)
+        collapsed = np.zeros(n, dtype=np.float64)
+        carry = 0.0
+        for t in range(n - 1, -1, -1):
+            if not is_trade[t]:
+                carry += rewards[t]
+            else:
+                collapsed[t] = rewards[t] + carry
+                carry = 0.0
+        if not np.any(is_trade):
+            collapsed[-1] = carry
+            is_trade[-1] = True
+        elif carry != 0.0:
+            first = int(np.argmax(is_trade))
+            collapsed[first] += carry
+        run = 0.0
+        for t in range(n - 1, -1, -1):
+            if is_trade[t]:
+                run = collapsed[t] + gamma * run
+                rets[t] = run
+        return rets
+
     def update(self, batch: list[dict]) -> dict[str, float]:
         """One REINFORCE step on a finished episode."""
-        rewards = np.array([b["reward"] for b in batch], dtype=np.float64)
-        rets = np.zeros_like(rewards)
-        run = 0.0
-        gamma = 0.99
-        for t in range(len(rewards) - 1, -1, -1):
-            run = rewards[t] + gamma * run
-            rets[t] = run
+        rets = self.assign_trade_credit(batch)
 
         gw1 = np.zeros_like(self.w1)
         gb1 = np.zeros_like(self.b1)
@@ -67,6 +105,8 @@ class MaskedPolicy:
         gvb = 0.0
 
         for b, Gt in zip(batch, rets):
+            if int(b["action"]) == 0 and Gt == 0.0:
+                continue
             obs = b["obs"].astype(np.float64)
             mask = b["mask"]
             action = b["action"]
