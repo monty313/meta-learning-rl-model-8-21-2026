@@ -7,7 +7,7 @@ import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from rl.live_io import LIVE_HTML, LIVE_SRC, RUNS, install_live_page
+from rl.live_io import HUD_HTML, LIVE_HTML, LIVE_SRC, RUNS, SNAPSHOT_MARK, ensure_live_files, open_live_browser
 from rl.rewards import REWARDS_PATH, ensure_file, load_rewards, save_rewards
 
 PORT = 8766
@@ -35,17 +35,27 @@ def _read_hot(name: str, missing: bytes) -> bytes:
     return missing
 
 
+def _file_bytes(path) -> bytes | None:
+    try:
+        if path.exists():
+            return path.read_bytes()
+    except OSError:
+        return None
+    return None
+
+
 def _live_html_bytes() -> bytes:
-    for path in (LIVE_SRC, LIVE_HTML):
-        try:
-            if path.exists():
-                return path.read_bytes()
-        except OSError:
-            continue
+    snap = _file_bytes(LIVE_HTML)
+    if snap and SNAPSHOT_MARK.encode("ascii") in snap:
+        return snap
+    for path in (LIVE_SRC, HUD_HTML, LIVE_HTML):
+        data = _file_bytes(path)
+        if data:
+            return data
     return (
-        b"<html><body style='background:#111;color:#eee;font-family:sans-serif'>"
-        b"<h1>live.html is missing</h1>"
-        b"<p>Expected rl/live_intraday.html in the repo.</p></body></html>"
+        b"<html><body style='background:#111;color:#3cff8a;font-family:sans-serif'>"
+        b"<h1>LIVE PAGE</h1><p>Start training: python run_goal.py --learn --resume</p>"
+        b"<p>Then open runs/goal/live.html</p></body></html>"
     )
 
 
@@ -75,6 +85,10 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/live.html"):
             self._send(200, "text/html; charset=utf-8", _live_html_bytes())
+            return
+        if path == "/hud.html":
+            data = _file_bytes(HUD_HTML) or _file_bytes(LIVE_SRC) or _live_html_bytes()
+            self._send(200, "text/html; charset=utf-8", data)
             return
         if path == "/rewards.json":
             ensure_file()
@@ -110,12 +124,13 @@ class Handler(SimpleHTTPRequestHandler):
 def serve_forever() -> None:
     RUNS.mkdir(parents=True, exist_ok=True)
     ensure_file()
-    install_live_page()
+    ensure_live_files()
     class LiveServer(ThreadingHTTPServer):
         allow_reuse_address = True
 
     httpd = LiveServer(("127.0.0.1", PORT), Handler)
     print(f"live training  http://127.0.0.1:{PORT}/live.html")
+    print(f"or open file  {LIVE_HTML.resolve()}")
     httpd.serve_forever()
 
 
@@ -138,9 +153,12 @@ def _serve_or_already_up() -> None:
 
 def main() -> None:
     try:
+        open_live_browser()
         serve_forever()
     except OSError:
-        print(f"port {PORT} is busy. open http://127.0.0.1:{PORT}/live.html anyway")
+        print(f"port {PORT} is busy. open http://127.0.0.1:{PORT}/live.html")
+        print(f"or open file  {LIVE_HTML.resolve()}")
+        open_live_browser()
 
 
 if __name__ == "__main__":
