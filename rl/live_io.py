@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -59,7 +60,7 @@ def install_live_page() -> None:
     ensure_live_files()
 
 
-def _push_http(text: str) -> None:
+def _push_http_sync(text: str) -> None:
     try:
         req = urllib.request.Request(
             LIVE_URL,
@@ -67,9 +68,13 @@ def _push_http(text: str) -> None:
             method="POST",
             headers={"Content-Type": "application/json"},
         )
-        urllib.request.urlopen(req, timeout=0.2)
+        urllib.request.urlopen(req, timeout=0.05)
     except (urllib.error.URLError, TimeoutError, OSError):
         pass
+
+
+def _push_http(text: str) -> None:
+    threading.Thread(target=_push_http_sync, args=(text,), daemon=True).start()
 
 
 def _write_json_file(text: str) -> None:
@@ -90,7 +95,12 @@ def _write_json_file(text: str) -> None:
         pass
 
 
-def write_live(info: dict, epoch: int = 0, extra: dict | None = None) -> None:
+def write_live(
+    info: dict,
+    epoch: int = 0,
+    extra: dict | None = None,
+    persist: bool = True,
+) -> None:
     global _TICK
     payload = _jsonable(info)
     if not isinstance(payload, dict):
@@ -105,7 +115,8 @@ def write_live(info: dict, epoch: int = 0, extra: dict | None = None) -> None:
     payload["hud_tick"] = _TICK
     text = json.dumps(payload)
     _push_http(text)
-    _write_json_file(text)
+    if persist:
+        _write_json_file(text)
 
 
 def open_live_browser() -> None:

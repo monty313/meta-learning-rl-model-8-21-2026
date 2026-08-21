@@ -65,7 +65,7 @@ def learn_worker_day(job: dict) -> dict:
     while True:
         action, logp, value = policy.act(obs, mask, rng)
         nxt, reward, done, info = env.step(action)
-        if done or bar % 8 == 0:
+        if done or bar % 64 == 0:
             write_live(
                 info,
                 int(job.get("epoch", 0)),
@@ -79,6 +79,7 @@ def learn_worker_day(job: dict) -> dict:
                     "trade_wins": int(info.get("day_trade_wins") or 0),
                     "trade_n": int(info.get("day_trade_n") or 0),
                 },
+                persist=False,
             )
         batch.append(
             {
