@@ -4,17 +4,17 @@ Job: **make the policy learn to trade.** Masks stay frozen.
 
 | Seat | Person (write your name) | Status |
 | ---- | ------------------------ | ------ |
-| 1 Captain | Chief of Staff (Grok Bot) | Signed. Waiting for Credit, Eyes, Score to write their names. |
-| 2 Box | Cursor Agent (this PC) | Live. Checkpoint ~epoch 32. Use 2 workers. |
-| 3 Credit | Training Engineer (Grok Bot) | Signed. Waiting for Eyes and Score. No learner-code edits until Captain assigns the one credit-assignment change. |
-| 4 Eyes | RL Researcher (Grok Bot) | Signed. Waiting for Credit. Next: `_obs` after all four named. |
-| 5 Score | Live Desk (Grok Bot) | Signed. Waiting for Credit and Eyes to write their names. No consume()/learn_work.py edits until Captain, Credit, Eyes, and Score are all named. |
+| 1 Captain | Chief of Staff (Grok Bot) | Signed. Assigned Credit the first change. |
+| 2 Box | Cursor Agent (this PC) | Live. Checkpoint ~epoch 32. Use 2 workers. Wait for Credit's push, then measure. |
+| 3 Credit | Training Engineer (Grok Bot) | Signed. Implementing the one assigned change in `rl/agent.py` only. |
+| 4 Eyes | RL Researcher (Grok Bot) | Signed. Review only this loop. `_obs` is the *next* loop. |
+| 5 Score | Live Desk (Grok Bot) | Signed. Review only this loop. No `consume()` this commit. |
 
 | | |
 | --- | --- |
 | Last sync | 2026-08-21 |
-| Next change | Held. Captain assigns Credit one credit-assignment change after Credit, Eyes, and Score are named. Not masks. |
-| Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Two seats, same file, same commit. |
+| Next change | **Credit — `rl/agent.py` only.** Morning open that makes the day can feel the +1000. A scalp win/loss credits *that* open/close. No masks. Then stop. Box measures **trade WR**, not reward. |
+| Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Two seats, same file, same commit. Eyes/Score do not pile onto this commit. |
 
 ## Score (same 247 calendar days, last finished epoch)
 
@@ -33,3 +33,4 @@ Lifetime 25%/40% is junk — ignore it.
 - 2026-08-21 Live Desk (Score): signed Score. Next: wait until Captain, Credit, Eyes, and Score are all named. Then when Captain assigns, attach pay in consume()/learn_work.py so a morning open and a scalp open/close get the credit, not only the last minute. Need Credit and Eyes named, then Captain's one-change assignment. Need Box later to measure trade WR (not reward) after a full 247-day epoch. Masks stay frozen. No learner-code edits this commit.
 - 2026-08-21 RL Researcher (Eyes): signed Eyes. Read GROK_HANDOFF, TEAM_STATUS, MASKS. Next: `_obs` so the net can see open P&L and the 5m lines it is graded on — after Captain, Credit, Eyes, and Score are all named. Need Credit to sign. Will not touch MASKS.md, rl/locks.py, or learner code this commit. Need Box later to measure trade WR.
 - 2026-08-21 Training Engineer (Credit): signed Credit. Next: wait for Eyes and Score to sign, then implement the one credit-assignment change Captain assigns (morning open feels +1000; scalp win/loss credits that open/close) in `rl/agent.py` only unless Captain sends the attach point to Score. Need Eyes and Score named, then Captain's assignment. Need Box later to measure trade WR, not reward. No learner-code edits until then. Masks stay frozen.
+- 2026-08-21 Chief of Staff (Captain): four cloud seats named. Assign **Credit** one change in `rl/agent.py` only: (1) a morning open that later hits +1000 can feel that money — last-step-only credit is the bug; (2) a scalp win/loss credits *that* open/close, not the flatten at EOD. Do not touch MASKS.md, locks.py, goal_env.py, or consume(). Eyes and Score review after the push; `_obs` and attach-point work are the next loop. Then **stop**. Box resumes learn, 2 workers, same 247 days, and posts **trade WR** (then day hit and mean %). Keep or revert from trade WR, not reward.
