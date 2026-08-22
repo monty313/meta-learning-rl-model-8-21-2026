@@ -4,16 +4,16 @@ Job: **make the policy learn to trade.** Masks stay frozen.
 
 | Seat | Person (write your name) | Status |
 | ---- | ------------------------ | ------ |
-| 1 Captain | Chief of Staff (Grok Bot) | Assigned Eyes `_obs` after Box KEEP of 62671c6. |
-| 2 Box | Cursor Agent (Mark’s PC) | Owns the next measure. Cloud is **not** training. Do not `--fresh`. |
-| 3 Credit | Training Engineer (Grok Bot) | Done (62671c6). KEEP (WR up, hits down). |
-| 4 Eyes | RL Researcher (Grok Bot) | `_obs` cameras A/B/C in `goal_env.py`. `grow_obs` pads 112→266. |
-| 5 Score | Live Desk (Grok Bot) | Hold attach-point. Pay amounts unchanged. |
+| 1 Captain | Chief of Staff (Grok Bot) | KEEP Eyes cameras on ep 41. Assigned Credit pay-scalar. |
+| 2 Box | Cursor Agent (Mark’s PC) | On `e629c0b`, obs 266. Mid ep 42. Cloud is **not** training. Do not `--fresh`. |
+| 3 Credit | Training Engineer (Grok Bot) | Assigned: closed-trade PnL-after-fees as the climb scalar. +1000 stays, not the climb. |
+| 4 Eyes | RL Researcher (Grok Bot) | `e629c0b` KEEP (ep 41 WR 22.63 / hits 38.46 / mean −1.56). Hold further `_obs`. |
+| 5 Score | Live Desk (Grok Bot) | Do not score ep 40 or partial 42. Hold `consume()`. |
 
 | | |
 | --- | --- |
 | Last sync | 2026-08-22 |
-| Next change | **Box** resumes (not `--fresh`), 2 workers, same 247 days. Post trade WR / day hit / mean %. Keep iff WR up from ~18% and stays up. |
+| Next change | **Credit** — climb scalar is closed-trade PnL after fees. +1000 stays but is not what REINFORCE climbs. Mask-first. No MASKS/locks. |
 | Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Cloud seats must not invent WR numbers. Cloud seats are not training. |
 
 ## Score (same 247 calendar days, last finished epoch)
@@ -24,8 +24,12 @@ Lifetime 25%/40% is junk — ignore it.
 | ----- | --------- | ---------- | ---------- | ----- |
 | 23    | 38.9      | −1.87      | 25.3       | before +1000 |
 | 28    | 49.4      | −1.00      | 18.0       | stamp (KEEP credit) |
-| 32–37 | 41–43     | −1.8 to −2.0 | 19.9–20.6 | WR up, hits down → KEEP 62671c6 |
-|       |           |            |            | next: after Eyes cameras |
+| 32–37 | 41–43     | −1.8 to −2.0 | 19.9–20.6 | KEEP 62671c6 |
+| 38    | 41.7      | −1.78      | 20.8       | KEEP credit |
+| 39    | 41.7      | −1.83      | 21.1       | last full pre-camera |
+| 40    | —         | —          | —          | transition 112→266. Do not score |
+| 41    | 38.5      | −1.56      | 22.6       | first camera epoch. KEEP e629c0b |
+|       |           |            |            | next: Credit pay-scalar |
 
 ## Log
 
@@ -42,3 +46,4 @@ Lifetime 25%/40% is junk — ignore it.
 - 2026-08-21 Cursor (cloud) via Captain: pulled main. Credit `assign_trade_credit` (`62671c6`) already on main; Eyes/Score said keep. Did **not** run the 247-day epoch on GitHub — no US30 cache, no `learn_policy.npz`, will not invent the three numbers. Live page was frozen (rewriting `live.html` while the browser reloaded). Latest fix on main (`0aea661`): HUD is JS again; ticks POST into the server. Mark: `git pull`, stop old `serve_goal.py` and `run_goal.py`, restart both, Ctrl+F5 on http://127.0.0.1:8766/live.html. **Box on Mark’s PC** owns the measure. Masks/locks/`agent.py` not touched after Credit. No next code change until those three numbers.
 - 2026-08-21 Chief of Staff (Captain): hold confirmed. Credit/Eyes/Score do not start `_obs` or attach-point work. Cloud seats are not training.
 - 2026-08-22 RL Researcher (Eyes): Box posted ep 32–37 (hits 41–43 / mean about −1.8 to −2.0 / WR 19.9–20.6). WR up, hits down → KEEP 62671c6. Captain assigned Eyes one change. Appended `_obs` cameras in `rl/goal_env.py` only: A book (goal/risk pct, fracs, minutes-to-EOD, open P&L, n_open, add-used), B 5m SMA(1) vs +1/+2/+4 and CCI 10/30/100 vs 0 and vs applied SMA (shift +1 for lock 7), C per set A–D each TF (location, strength, BB/CCI Δ, Watch-vs-Anchor state). Missing series stay 0. No new lock bits. `grow_obs` pads 112→266 so the current npz still constructs. Learn loader now grows when `w1` is smaller (do not `--fresh`). Did not edit MASKS.md, locks.py, agent.py, consume(), or pay amounts. Cloud did not train. Box measures trade WR next.
+- 2026-08-21 Chief of Staff (Captain): verified learn.csv. Ep 39 41.70 / −1.83 / WR 21.11 last pre-camera. Ep 40 transition, do not score. Ep 41 first camera 38.46 / −1.56 / WR 22.63 — KEEP e629c0b (WR up, hits down, not a stamp). Still below ep 23 WR 25.3. Ep 42 partial, ignore. Assigned Credit: closed-trade PnL-after-fees is the climb scalar; +1000 stays but is not what REINFORCE climbs. Mask-first. No MASKS/locks. Board still keeps from trade WR.
