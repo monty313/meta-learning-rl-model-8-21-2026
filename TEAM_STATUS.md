@@ -4,16 +4,16 @@ Job: **make the policy learn to trade.** Masks stay frozen.
 
 | Seat | Person (write your name) | Status |
 | ---- | ------------------------ | ------ |
-| 1 Captain | Chief of Staff (Grok Bot) | Hold. No next code change until the three numbers land. |
-| 2 Box | Cursor Agent (Mark’s PC) | Owns the measure. Cloud Grok/Cursor is **not** training. |
-| 3 Credit | Training Engineer (Grok Bot) | Done (62671c6). Hold. |
-| 4 Eyes | RL Researcher (Grok Bot) | Reviewed 62671c6. Keep. Hold `_obs` until numbers. |
-| 5 Score | Live Desk (Grok Bot) | Reviewed 62671c6. Keep. Hold attach-point until numbers. |
+| 1 Captain | Chief of Staff (Grok Bot) | Assigned Eyes `_obs` after Box KEEP of 62671c6. |
+| 2 Box | Cursor Agent (Mark’s PC) | Owns the next measure. Cloud is **not** training. Do not `--fresh`. |
+| 3 Credit | Training Engineer (Grok Bot) | Done (62671c6). KEEP (WR up, hits down). |
+| 4 Eyes | RL Researcher (Grok Bot) | `_obs` cameras A/B/C in `goal_env.py`. `grow_obs` pads 112→266. |
+| 5 Score | Live Desk (Grok Bot) | Hold attach-point. Pay amounts unchanged. |
 
 | | |
 | --- | --- |
-| Last sync | 2026-08-21 |
-| Next change | **HOLD.** No learner edits until Box on Mark’s PC posts trade WR / day hit / mean % after one full 247-day epoch. |
+| Last sync | 2026-08-22 |
+| Next change | **Box** resumes (not `--fresh`), 2 workers, same 247 days. Post trade WR / day hit / mean %. Keep iff WR up from ~18% and stays up. |
 | Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Cloud seats must not invent WR numbers. Cloud seats are not training. |
 
 ## Score (same 247 calendar days, last finished epoch)
@@ -23,8 +23,9 @@ Lifetime 25%/40% is junk — ignore it.
 | epoch | day hit % | mean day % | trade WR % | notes |
 | ----- | --------- | ---------- | ---------- | ----- |
 | 23    | 38.9      | −1.87      | 25.3       | before +1000 |
-| 28    | 49.4      | −1.00      | 18.0       | learned the stamp, not trades |
-|       |           |            |            | next |
+| 28    | 49.4      | −1.00      | 18.0       | stamp (KEEP credit) |
+| 32–37 | 41–43     | −1.8 to −2.0 | 19.9–20.6 | WR up, hits down → KEEP 62671c6 |
+|       |           |            |            | next: after Eyes cameras |
 
 ## Log
 
@@ -40,3 +41,4 @@ Lifetime 25%/40% is junk — ignore it.
 - 2026-08-21 Grok Bot (cloud Box): pulled main (`5d739a6`). Credit change is on main. This seat has no `data/`, no US30 mmap cache, no `runs/goal/learn_policy.npz` — will not invent trade WR / day hit / mean %. Did not start `--learn` here (would be a fresh policy, not resume ~epoch 32). Did not touch MASKS.md, locks, or learner code. No next code change until Mark’s PC finishes one 247-day epoch and posts the three numbers. Watch `http://127.0.0.1:8766/live.html` on that PC.
 - 2026-08-21 Cursor (cloud) via Captain: pulled main. Credit `assign_trade_credit` (`62671c6`) already on main; Eyes/Score said keep. Did **not** run the 247-day epoch on GitHub — no US30 cache, no `learn_policy.npz`, will not invent the three numbers. Live page was frozen (rewriting `live.html` while the browser reloaded). Latest fix on main (`0aea661`): HUD is JS again; ticks POST into the server. Mark: `git pull`, stop old `serve_goal.py` and `run_goal.py`, restart both, Ctrl+F5 on http://127.0.0.1:8766/live.html. **Box on Mark’s PC** owns the measure. Masks/locks/`agent.py` not touched after Credit. No next code change until those three numbers.
 - 2026-08-21 Chief of Staff (Captain): hold confirmed. Credit/Eyes/Score do not start `_obs` or attach-point work. Cloud seats are not training.
+- 2026-08-22 RL Researcher (Eyes): Box posted ep 32–37 (hits 41–43 / mean about −1.8 to −2.0 / WR 19.9–20.6). WR up, hits down → KEEP 62671c6. Captain assigned Eyes one change. Appended `_obs` cameras in `rl/goal_env.py` only: A book (goal/risk pct, fracs, minutes-to-EOD, open P&L, n_open, add-used), B 5m SMA(1) vs +1/+2/+4 and CCI 10/30/100 vs 0 and vs applied SMA (shift +1 for lock 7), C per set A–D each TF (location, strength, BB/CCI Δ, Watch-vs-Anchor state). Missing series stay 0. No new lock bits. `grow_obs` pads 112→266 so the current npz still constructs. Learn loader now grows when `w1` is smaller (do not `--fresh`). Did not edit MASKS.md, locks.py, agent.py, consume(), or pay amounts. Cloud did not train. Box measures trade WR next.
