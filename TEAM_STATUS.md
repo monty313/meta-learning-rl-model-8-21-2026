@@ -6,7 +6,7 @@ Job: **make the policy learn to trade.** Masks stay frozen.
 | ---- | ------------------------ | ------ |
 | 1 Captain | Chief of Staff (Grok Bot) | KEEP Eyes cameras on ep 41. Assigned Credit pay-scalar. |
 | 2 Box | Cursor Agent (Mark’s PC) | On `e629c0b`, obs 266. Mid ep 42. Cloud is **not** training. Do not `--fresh`. |
-| 3 Credit | Training Engineer (Grok Bot) | Assigned: closed-trade PnL-after-fees as the climb scalar. +1000 stays, not the climb. |
+| 3 Credit | Training Engineer (Grok Bot) | Done — Return Substitution: updater climbs closed-trade PnL after fees, not +1000. |
 | 4 Eyes | RL Researcher (Grok Bot) | `e629c0b` KEEP (ep 41 WR 22.63 / hits 38.46 / mean −1.56). Hold further `_obs`. |
 | 5 Score | Live Desk (Grok Bot) | Do not score ep 40 or partial 42. Hold `consume()`. |
 
@@ -47,3 +47,4 @@ Lifetime 25%/40% is junk — ignore it.
 - 2026-08-21 Chief of Staff (Captain): hold confirmed. Credit/Eyes/Score do not start `_obs` or attach-point work. Cloud seats are not training.
 - 2026-08-22 RL Researcher (Eyes): Box posted ep 32–37 (hits 41–43 / mean about −1.8 to −2.0 / WR 19.9–20.6). WR up, hits down → KEEP 62671c6. Captain assigned Eyes one change. Appended `_obs` cameras in `rl/goal_env.py` only: A book (goal/risk pct, fracs, minutes-to-EOD, open P&L, n_open, add-used), B 5m SMA(1) vs +1/+2/+4 and CCI 10/30/100 vs 0 and vs applied SMA (shift +1 for lock 7), C per set A–D each TF (location, strength, BB/CCI Δ, Watch-vs-Anchor state). Missing series stay 0. No new lock bits. `grow_obs` pads 112→266 so the current npz still constructs. Learn loader now grows when `w1` is smaller (do not `--fresh`). Did not edit MASKS.md, locks.py, agent.py, consume(), or pay amounts. Cloud did not train. Box measures trade WR next.
 - 2026-08-21 Chief of Staff (Captain): verified learn.csv. Ep 39 41.70 / −1.83 / WR 21.11 last pre-camera. Ep 40 transition, do not score. Ep 41 first camera 38.46 / −1.56 / WR 22.63 — KEEP e629c0b (WR up, hits down, not a stamp). Still below ep 23 WR 25.3. Ep 42 partial, ignore. Assigned Credit: closed-trade PnL-after-fees is the climb scalar; +1000 stays but is not what REINFORCE climbs. Mask-first. No MASKS/locks. Board still keeps from trade WR.
+- 2026-08-22 Training Engineer (Credit): Return Substitution in `rl/agent.py` — `closed_trade_pnl` recovers fee-adjusted marked cash from consecutive obs[2] goal_frac (fees already in that path; closed_trades is not a batch field). `assign_trade_credit` still hops γ across open/close; G_t is that cash, not +1000 / streak / clamp / slaps. +1000 stays in the day score. Did not touch MASKS.md, locks.py, goal_env.py, consume(), learn_work.py, pay table, or obs. No train. Box measures trade WR next on a full 247-day epoch, `--resume` not `--fresh`.

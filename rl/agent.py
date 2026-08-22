@@ -7,7 +7,12 @@ from pathlib import Path
 
 import numpy as np
 
-from rl.config import HOLD
+from rl.config import HOLD, INITIAL_BALANCE, LADDER_GOAL_PCT
+
+# _obs header is sin, cos, goal_frac, ... (Eyes cameras append after this).
+_GOAL_FRAC_OBS = 2
+# Learn locks 2.5% of $10k. obs[2] is marked/goal_cash; scale back to dollars.
+_GOAL_CASH = INITIAL_BALANCE * LADDER_GOAL_PCT
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
@@ -49,28 +54,49 @@ class MaskedPolicy:
         value = float(obs @ self.vw + self.vb)
         return action, logp, value
 
+    def closed_trade_pnl(self, batch: list[dict]) -> np.ndarray:
+        """Return Substitution: per-bar fee-adjusted marked cash, not day-score.
+
+        Why this method: REINFORCE climbs G_t. The env reward mixes a small
+        cash path (goal_frac Δ, already after fees) with +1000 / streak /
+        clamp / slap lumps. Substituting the learning return with Δ marked
+        cash makes the gradient "did the trade win after fees." +1000 stays
+        in the day score; it is not what the updater climbs. Not a z-score.
+
+        Closed trades are not a batch field (consume() is off-limits). Fees
+        already sit in the money path: open subtracts spread from daily_pnl;
+        _pos_pnl / close subtract the other side. obs[2] is _goal_frac() =
+        marked / goal_cash, recorded before the action. Consecutive diffs
+        recover that cash without extras. EOD flatten is mark-to-market
+        neutral, so the last bar (no next obs) is 0 — the open already
+        holds the trade's marked PnL via WAIT collapse in assign_trade_credit.
+        """
+        n = len(batch)
+        cash = np.zeros(n, dtype=np.float64)
+        if n < 2:
+            return cash
+        prev = float(batch[0]["obs"][_GOAL_FRAC_OBS])
+        for t in range(n - 1):
+            nxt = float(batch[t + 1]["obs"][_GOAL_FRAC_OBS])
+            cash[t] = (nxt - prev) * _GOAL_CASH
+            prev = nxt
+        return cash
+
     def assign_trade_credit(self, batch: list[dict], gamma: float = 0.99) -> np.ndarray:
-        """Who feels the day's money: the open/close, not EOD flatten/wait.
+        """Who feels the cash: the open/close, not EOD flatten/wait.
 
-        consume() / goal_env still attach +1000, streak, clamp, and leftover
-        flatten P&L on the last minute. Per-bar goal_frac (the scalp's actual
-        win/loss) sits on WAIT bars while a door is open. Standard
-        G_t = r_t + 0.99 G_{t+1} over 400–800 minutes then gives the last
-        WAIT almost all of the day, and a morning open about 0.99**500 ≈ 0.
-
-        This is a semi-MDP / decision-point return. WAIT is intra-option:
-        each wait stretch (and a terminal WAIT lump) is summed onto the
-        preceding open/close, undiscounted. γ then applies only across
-        those decisions, so a morning open hears a later +1000 in a few
-        hops and a scalp's P&L/slaps stay on that open/close. Pay amounts
-        are not changed. Wait/flatten steps get return 0 so they do not
-        keep the stamp.
+        Semi-MDP / decision-point MC. The scalar is closed_trade_pnl — fee-
+        adjusted marked cash — not batch reward. WAIT is intra-option: each
+        wait stretch is summed onto the preceding open/close, undiscounted.
+        γ hops only across those decisions. +1000 / streak / clamp / slaps
+        stay on the env day score and never enter G_t. Wait/flatten steps
+        get return 0 so they do not keep a stamp.
         """
         n = len(batch)
         rets = np.zeros(n, dtype=np.float64)
         if n == 0:
             return rets
-        rewards = np.array([float(b["reward"]) for b in batch], dtype=np.float64)
+        rewards = self.closed_trade_pnl(batch)
         is_trade = np.array([int(b["action"]) != 0 for b in batch], dtype=bool)
         collapsed = np.zeros(n, dtype=np.float64)
         carry = 0.0
