@@ -7,6 +7,7 @@ import csv
 import json
 import os
 import pickle
+from collections import defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -18,8 +19,17 @@ from rl.config import (
     LADDER_GOAL_PCT,
     LADDER_RISK_START,
     LADDER_STUCK_TRIES,
+    SETS,
 )
-from rl.goal_env import GoalPortfolioEnv
+from rl.goal_env import (
+    OBS_5M,
+    OBS_BOOK,
+    OBS_HEAD,
+    OBS_SET_NEW,
+    OBS_SET_OLD,
+    OBS_STATE,
+    GoalPortfolioEnv,
+)
 from rl.goal_plots import (
     plot_eod_pct,
     plot_equity,
@@ -50,9 +60,191 @@ LEARN_RNG = RUNS / "learn_rng.pkl"
 LOSS_CSV = RUNS / "losses.csv"
 LOSS_JSON = RUNS / "losses.json"
 LOSS_PNG = RUNS / "losses.png"
+WEIGH_CSV = RUNS / "weigh.csv"
 FIELDS = ["epoch", "day", "goal_pct", "goal_frac", "hit", "breach", "streak", "reward", "equity"]
-LEARN_FIELDS = FIELDS + ["trade_wr", "day_wr", "trade_wins", "trade_n", "max_dd"]
+LEARN_FIELDS = FIELDS + [
+    "trade_wr",
+    "day_wr",
+    "trade_wins",
+    "trade_n",
+    "max_dd",
+    "weigh_n",
+    "weigh_against",
+    "weigh_align",
+    "weigh_deep",
+    "weigh_flip",
+    "weigh_buy",
+    "weigh_sell",
+    "cut_loser",
+]
 LADDER_FIELDS = FIELDS + ["result", "risk_pct", "try_n", "resets", "best_risk"]
+WEIGH_FIELDS = [
+    "epoch",
+    "day",
+    "set",
+    "side",
+    "state_align",
+    "state_against",
+    "state_deep",
+    "state_flip",
+    "closed_pnl",
+]
+
+
+def _camera_layout(n_symbols: int, n_sets: int) -> dict[str, int]:
+    """Eyes e629c0b camera offsets. Old 112-wide obs ends at the book start."""
+    book = OBS_HEAD + n_symbols * n_sets * OBS_SET_OLD
+    five = book + OBS_BOOK
+    think = five + n_symbols * OBS_5M
+    total = think + n_symbols * n_sets * OBS_SET_NEW
+    return {"book": book, "five": five, "think": think, "total": total}
+
+
+def _as_obs(obs) -> np.ndarray | None:
+    if obs is None:
+        return None
+    return np.asarray(obs, dtype=np.float64).reshape(-1)
+
+
+def _set_state_at(
+    obs, set_id: int, symbol_i: int, n_symbols: int, n_sets: int
+) -> tuple[float, float, float, float] | None:
+    """Watch-vs-Anchor one-hot from _set_state cameras. None if pre-camera obs."""
+    vec = _as_obs(obs)
+    lay = _camera_layout(n_symbols, n_sets)
+    if vec is None or vec.size < lay["total"]:
+        return None
+    try:
+        set_i = list(SETS).index(int(set_id))
+    except (TypeError, ValueError):
+        return None
+    start = lay["think"] + (symbol_i * n_sets + set_i) * OBS_SET_NEW
+    chunk = vec[start + (OBS_SET_NEW - OBS_STATE) : start + OBS_SET_NEW]
+    if chunk.size < OBS_STATE:
+        return None
+    return (float(chunk[0]), float(chunk[1]), float(chunk[2]), float(chunk[3]))
+
+
+def _book_open_pnl_npos(obs, n_symbols: int, n_sets: int) -> tuple[float, float] | None:
+    """Open-P&L and n_pos cameras. None if pre-camera obs — do not invent."""
+    vec = _as_obs(obs)
+    lay = _camera_layout(n_symbols, n_sets)
+    if vec is None or vec.size < lay["five"]:
+        return None
+    return float(vec[lay["book"] + 5]), float(vec[lay["book"] + 6])
+
+
+def _close_illegal(env: GoalPortfolioEnv, mask) -> bool:
+    """L6/L7: close_all / close_symbol masked. Not A_legal={wait} (wait is always legal)."""
+    m = np.asarray(mask)
+    if m.size == 0:
+        return False
+    for action in range(1, min(int(env.open_start), int(m.size))):
+        spec = env.decode(int(action))
+        if spec.get("kind") in ("close_all", "close_symbol") and not bool(m[action]):
+            return True
+    return False
+
+
+def _close_pnl_queues(closed: list) -> dict:
+    queues: dict = defaultdict(deque)
+    for trade in closed:
+        if "pnl" not in trade or trade.get("pnl") in (None, ""):
+            continue
+        try:
+            key = (str(trade.get("symbol", "")), int(trade.get("set")), str(trade.get("side", "")))
+        except (TypeError, ValueError):
+            continue
+        queues[key].append(trade.get("pnl"))
+    return queues
+
+
+def weigh_and_cut_loser(
+    env: GoalPortfolioEnv, batch: list, closed: list
+) -> tuple[dict, list[dict]]:
+    """Logging only. Reads batch obs/mask/action. Does not write reward."""
+    n_symbols = int(env.n_symbols)
+    n_sets = int(env.n_sets)
+    queues = _close_pnl_queues(closed)
+    opens: list[dict] = []
+    cut_loser = 0
+    against = align = deep = flip = buy = sell = 0
+    for step in batch:
+        obs = step.get("obs")
+        mask = step.get("mask")
+        action = int(step.get("action", 0))
+        spec = env.decode(action)
+        cams = _book_open_pnl_npos(obs, n_symbols, n_sets)
+        if cams is not None:
+            open_pnl, n_pos = cams
+            if n_pos > 0.0 and open_pnl < 0.0 and _close_illegal(env, mask):
+                cut_loser += 1
+        if spec.get("kind") != "open":
+            continue
+        side = "buy" if int(spec.get("side", 0)) > 0 else "sell"
+        set_id = int(spec.get("set_id", 0))
+        try:
+            symbol_i = env.symbols.index(spec.get("symbol"))
+        except ValueError:
+            symbol_i = 0
+        state = _set_state_at(obs, set_id, symbol_i, n_symbols, n_sets)
+        if state is None:
+            a0: int | str = ""
+            a1: int | str = ""
+            a2: int | str = ""
+            a3: int | str = ""
+        else:
+            a0, a1, a2, a3 = (int(val >= 0.5) for val in state)
+            align += a0
+            against += a1
+            deep += a2
+            flip += a3
+        if side == "buy":
+            buy += 1
+        else:
+            sell += 1
+        key = (str(spec.get("symbol", "")), set_id, side)
+        pnl = ""
+        if queues[key]:
+            pnl = queues[key].popleft()
+        opens.append(
+            {
+                "set": set_id,
+                "side": side,
+                "state_align": a0,
+                "state_against": a1,
+                "state_deep": a2,
+                "state_flip": a3,
+                "closed_pnl": pnl,
+            }
+        )
+    summary = {
+        "weigh_n": len(opens),
+        "weigh_against": against,
+        "weigh_align": align,
+        "weigh_deep": deep,
+        "weigh_flip": flip,
+        "weigh_buy": buy,
+        "weigh_sell": sell,
+        "cut_loser": cut_loser,
+    }
+    return summary, opens
+
+
+def _widen_csv(path: Path, fields: list[str]) -> None:
+    if not path.exists():
+        return
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        old = list(reader.fieldnames or [])
+        rows = list(reader)
+    if old == fields:
+        return
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
 
 
 def read_eod() -> list[dict]:
@@ -482,6 +674,7 @@ def run_learn(args) -> None:
         },
     )
     rows = read_csv_rows(LEARN_CSV)
+    _widen_csv(LEARN_CSV, LEARN_FIELDS)
     trade_wins = 0
     trade_n = 0
     if rows and rows[-1].get("trade_wins") not in (None, ""):
@@ -546,6 +739,7 @@ def run_learn(args) -> None:
             "result": "learn",
         }
         closed = info.get("closed_trades") or []
+        stamp, weigh_rows = weigh_and_cut_loser(env, batch, closed)
         trade_n += len(closed)
         trade_wins += sum(1 for t in closed if float(t.get("pnl", 0.0)) > 0)
         day_n = len(rows) + 1
@@ -574,10 +768,24 @@ def run_learn(args) -> None:
             "trade_wins": trade_wins,
             "trade_n": trade_n,
             "max_dd": f"{today_dd:.4f}",
+            "weigh_n": stamp["weigh_n"],
+            "weigh_against": stamp["weigh_against"],
+            "weigh_align": stamp["weigh_align"],
+            "weigh_deep": stamp["weigh_deep"],
+            "weigh_flip": stamp["weigh_flip"],
+            "weigh_buy": stamp["weigh_buy"],
+            "weigh_sell": stamp["weigh_sell"],
+            "cut_loser": stamp["cut_loser"],
         }
         append_eod(row, path=LEARN_CSV, fields=LEARN_FIELDS)
         rows.append(row)
         append_closed_trades(closed, epoch, info["day"], LOSS_CSV)
+        for item in weigh_rows:
+            append_eod(
+                {"epoch": epoch, "day": info["day"], **item},
+                path=WEIGH_CSV,
+                fields=WEIGH_FIELDS,
+            )
         print(
             f"  ep {epoch} day {day_i + 1}/{n_days}  {info['day']}  "
             f"{info['goal_pct']:+.2f}%  hit {int(passed)}  "
@@ -586,6 +794,10 @@ def run_learn(args) -> None:
             f"days {day_wins}/{day_n} ({100.0 * day_wr:.0f}%)  "
             f"rew {float(info.get('reward', 0.0)):+.1f}  "
             f"$ {info['equity']:.0f}"
+        )
+        print(
+            f"  weigh {stamp['weigh_n']} open  {stamp['weigh_against']} against  "
+            f"{stamp['weigh_align']} align  cut-loser {stamp['cut_loser']}"
         )
 
     try:
