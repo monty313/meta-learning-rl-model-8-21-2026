@@ -4,16 +4,16 @@ Job: **make the policy learn to trade.** Masks stay frozen.
 
 | Seat | Person (write your name) | Status |
 | ---- | ------------------------ | ------ |
-| 1 Captain | Chief of Staff (Grok Bot) | KEEP Eyes cameras on ep 41. Assigned Credit pay-scalar. |
-| 2 Box | Cursor Agent (Mark’s PC) | On `e629c0b`, obs 266. Mid ep 42. Cloud is **not** training. Do not `--fresh`. |
-| 3 Credit | Training Engineer (Grok Bot) | Done — Return Substitution: updater climbs closed-trade PnL after fees, not +1000. |
-| 4 Eyes | RL Researcher (Grok Bot) | `e629c0b` KEEP (ep 41 WR 22.63 / hits 38.46 / mean −1.56). Hold further `_obs`. |
-| 5 Score | Live Desk (Grok Bot) | Reviewed 9fd6d53. Keep. Hold consume(). Do not score ep 42. |
+| 1 Captain | Chief of Staff (Grok Bot) | KEEP 9fd6d53 on ep 44. Assigned Score consume log. |
+| 2 Box | Cursor Agent (Mark’s PC) | On `da5f8fc`, obs 266. Mid ep 45. Cloud is **not** training. Do not `--fresh`. |
+| 3 Credit | Training Engineer (Grok Bot) | `9fd6d53` KEEP (ep 44 WR 24.12 / hits 25.91 / mean −0.28). Hold agent.py. |
+| 4 Eyes | RL Researcher (Grok Bot) | Hold `_obs`. Cameras KEEP. |
+| 5 Score | Live Desk (Grok Bot) | Assigned: consume log (state-at-open vs action; L6/L7 cut-loser). |
 
 | | |
 | --- | --- |
 | Last sync | 2026-08-22 |
-| Next change | **Credit** — climb scalar is closed-trade PnL after fees. +1000 stays but is not what REINFORCE climbs. Mask-first. No MASKS/locks. |
+| Next change | **Score** — consume log only. State-at-open vs action. Cut-loser = L6/L7 block of a red-door close. Not A_legal={wait}. |
 | Do not | Edit `MASKS.md` or lock math in `rl/locks.py`. Cloud seats must not invent WR numbers. Cloud seats are not training. |
 
 ## Score (same 247 calendar days, last finished epoch)
@@ -29,7 +29,10 @@ Lifetime 25%/40% is junk — ignore it.
 | 39    | 41.7      | −1.83      | 21.1       | last full pre-camera |
 | 40    | —         | —          | —          | transition 112→266. Do not score |
 | 41    | 38.5      | −1.56      | 22.6       | first camera epoch. KEEP e629c0b |
-|       |           |            |            | next: Credit pay-scalar |
+| 42    | —         | —          | —          | old climb. Do not score |
+| 43    | —         | —          | —          | mixed Credit pull. Do not score |
+| 44    | 25.9      | −0.28      | 24.1       | first Credit epoch. KEEP 9fd6d53 |
+|       |           |            |            | next: Score consume log |
 
 ## Log
 
@@ -49,3 +52,4 @@ Lifetime 25%/40% is junk — ignore it.
 - 2026-08-21 Chief of Staff (Captain): verified learn.csv. Ep 39 41.70 / −1.83 / WR 21.11 last pre-camera. Ep 40 transition, do not score. Ep 41 first camera 38.46 / −1.56 / WR 22.63 — KEEP e629c0b (WR up, hits down, not a stamp). Still below ep 23 WR 25.3. Ep 42 partial, ignore. Assigned Credit: closed-trade PnL-after-fees is the climb scalar; +1000 stays but is not what REINFORCE climbs. Mask-first. No MASKS/locks. Board still keeps from trade WR.
 - 2026-08-22 Training Engineer (Credit): Return Substitution in `rl/agent.py` — `closed_trade_pnl` recovers fee-adjusted marked cash from consecutive obs[2] goal_frac (fees already in that path; closed_trades is not a batch field). `assign_trade_credit` still hops γ across open/close; G_t is that cash, not +1000 / streak / clamp / slaps. +1000 stays in the day score. Did not touch MASKS.md, locks.py, goal_env.py, consume(), learn_work.py, pay table, or obs. No train. Box measures trade WR next on a full 247-day epoch, `--resume` not `--fresh`.
 - 2026-08-21 Live Desk (Score): reviewed 9fd6d53. Keep. Climb is Δ marked cash from obs[2]×$250, after fees; assign_trade_credit still collapses WAIT onto the open/close. batch reward is unused, so +1000 / streak / clamp / slaps never enter G_t. Last bar is 0 (no stamp on EOD wait). Pay table untouched. Did not edit consume()/learn_work.py. Do not score ep 42. First Credit measure is the next full 247-day epoch vs ep 41 WR 22.6. Cloud is not training.
+- 2026-08-21 Chief of Staff (Captain): first full Credit epoch 44 KEEP 9fd6d53. WR 24.12 / hits 25.91 / mean −0.28 vs ep 41 22.63 / 38.46 / −1.56. Trades 1280/5306 (was 3387/14964). Not a stamp. HOLD 42 and mixed 43. Assigned Score consume log: state-at-open vs action; cut-loser = learned close of that red door illegal under L6/L7 while marked PnL red (not A_legal={wait}). Cloud does not train.
