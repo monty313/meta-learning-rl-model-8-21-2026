@@ -442,7 +442,7 @@ def run_learn(args) -> None:
         rows_reset = True
     elif LEARN_CKPT.exists() and LEARN_META.exists():
         blob = np.load(LEARN_CKPT)
-        if blob["w1"].shape[0] == env.obs_size and blob["w2"].shape[1] == env.n_actions:
+        if blob["w2"].shape[1] == env.n_actions and blob["w1"].shape[0] <= env.obs_size:
             start_epoch, start_day = load_ckpt(policy, env, rng, LEARN_CKPT, LEARN_META, LEARN_RNG)
             rows_reset = False
         else:

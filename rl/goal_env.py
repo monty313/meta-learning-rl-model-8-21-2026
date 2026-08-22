@@ -15,6 +15,43 @@ from rl.universe import day_slices
 WAIT = 0
 CLOSE_ALL = 1
 
+# Head + per-set lock-line eyes stay first so grow_obs can pad a 112-dim npz.
+# Appended cameras: A book, B 5m tests, C THINKING per set / TF. Not lock bits.
+OBS_HEAD = 8
+OBS_SET_OLD = 26
+OBS_BOOK = 8
+OBS_5M = 10
+OBS_TF_CAM = 10
+OBS_STATE = 4
+OBS_SET_NEW = 3 * OBS_TF_CAM + OBS_STATE
+
+_TF_MINUTES = {
+    "1min": 1,
+    "5min": 5,
+    "15min": 15,
+    "30min": 30,
+    "1h": 60,
+    "4h": 240,
+    "1D": 1440,
+    "1d": 1440,
+}
+
+
+def _tf_bars(set_id: int, layer: str) -> int:
+    spec = SETS.get(set_id) or {}
+    key = "fast" if layer == "fast" else "middle" if layer == "mid" else "slow"
+    return int(_TF_MINUTES.get(spec.get(key, "1min"), 1))
+
+
+def obs_size_for(n_symbols: int, n_sets: int) -> int:
+    return (
+        OBS_HEAD
+        + n_symbols * n_sets * OBS_SET_OLD
+        + OBS_BOOK
+        + n_symbols * OBS_5M
+        + n_symbols * n_sets * OBS_SET_NEW
+    )
+
 
 @dataclass
 class Position:
@@ -81,7 +118,7 @@ class GoalPortfolioEnv:
         self.n_sizes = len(SIZE_FRACS)
         self.open_start = 2 + self.n_symbols
         self.n_actions = self.open_start + self.n_symbols * self.n_sets * 2 * self.n_sizes
-        self.obs_size = 8 + self.n_symbols * self.n_sets * 26
+        self.obs_size = obs_size_for(self.n_symbols, self.n_sets)
         self.equity = self.initial
         self.positions: list[Position] = []
         self.day = DayState()
@@ -271,6 +308,15 @@ class GoalPortfolioEnv:
         marked = self.day.daily_pnl + self._unrealized()
         return float(np.clip(-min(0.0, marked) / max(self.risk_cash, 1e-9), 0.0, 3.0))
 
+    def _money_pcts(self) -> tuple[float, float]:
+        if self.money_lock is not None:
+            return float(self.money_lock[0]), float(self.money_lock[1])
+        return float(self.rw["daily_goal_pct"]), float(self.rw["daily_risk_pct"])
+
+    def _risk_frac(self) -> float:
+        marked = self.day.daily_pnl + self._unrealized()
+        return float(np.clip(-min(0.0, marked) / max(self.risk_cash, 1e-9), 0.0, 1.0))
+
     def _close_blocked(self, pos: Position) -> bool:
         i = self._bar()
         book5 = self._book(pos.symbol, 2)
@@ -386,6 +432,145 @@ class GoalPortfolioEnv:
             self._line_eye(close, self._bar_val(book, f"{layer}_low_sma", i)),
         ]
 
+    def _cci_diff_eye(self, value, line) -> float:
+        if value is None or line is None or not np.isfinite(value) or not np.isfinite(line):
+            return 0.0
+        return self._cci_eye(float(value) - float(line))
+
+    def _span_delta(self, now, ago) -> float:
+        if now is None or ago is None or not np.isfinite(now) or not np.isfinite(ago):
+            return 0.0
+        return float(np.tanh(float(now) - float(ago)))
+
+    def _bb_width(self, book: dict, layer: str, i: int):
+        left = self._bar_val(book, f"{layer}_bb20_mid", i)
+        right = self._bar_val(book, f"{layer}_bb200_mid", i)
+        if not (np.isfinite(left) and np.isfinite(right)):
+            return np.nan
+        close = self._bar_val(book, f"{layer}_close", i)
+        px = abs(float(close)) if np.isfinite(close) else 1.0
+        return abs(float(right) - float(left)) / max(px * 0.001, 1e-9)
+
+    def _cci_span(self, book: dict, layer: str, i: int):
+        fast = self._bar_val(book, f"{layer}_cci10", i)
+        slow = self._bar_val(book, f"{layer}_cci100", i)
+        if not (np.isfinite(fast) and np.isfinite(slow)):
+            return np.nan
+        return abs(float(fast) - float(slow)) / 100.0
+
+    def _book_block(self) -> list[float]:
+        goal_pct, risk_pct = self._money_pcts()
+        minutes = max(self.t_end - self.t, 0)
+        added = 1.0 if any(pos.added for pos in self.positions) else 0.0
+        return [
+            float(goal_pct),
+            float(risk_pct),
+            self._goal_frac(),
+            self._risk_frac(),
+            minutes / 480.0,
+            self._unrealized() / max(self.initial, 1e-9),
+            len(self.positions) / MAX_POSITIONS,
+            added,
+        ]
+
+    def _five_m_eyes(self, symbol: str, i: int) -> list[float]:
+        book = self._book(symbol, 2)
+        if book is None:
+            return [0.0] * OBS_5M
+        close = self._bar_val(book, "fast_close", i)
+        c30 = self._bar_val(book, "fast_cci30", i)
+        c100 = self._bar_val(book, "fast_cci100", i)
+        return [
+            self._line_eye(close, self._bar_val(book, "fast_close", i - 5)),
+            self._line_eye(close, self._bar_val(book, "fast_close", i - 10)),
+            self._line_eye(close, self._bar_val(book, "fast_close", i - 20)),
+            self._cci_eye(self._bar_val(book, "fast_cci10", i)),
+            self._cci_diff_eye(self._bar_val(book, "fast_cci10", i), self._bar_val(book, "fast_cci10_sma", i)),
+            self._cci_eye(c30),
+            self._cci_diff_eye(c30, self._bar_val(book, "fast_cci30", i - 5)),
+            self._cci_eye(c100),
+            self._cci_diff_eye(c100, self._bar_val(book, "fast_cci100", i - 5)),
+            self._cci_diff_eye(c100, self._bar_val(book, "fast_cci100_sma", i)),
+        ]
+
+    def _tf_think_eyes(self, book: dict, layer: str, i: int, tf_bars: int) -> list[float]:
+        close = self._bar_val(book, f"{layer}_close", i)
+        c10 = self._bar_val(book, f"{layer}_cci10", i)
+        c100 = self._bar_val(book, f"{layer}_cci100", i)
+        prev = i - tf_bars
+        return [
+            self._line_eye(close, self._bar_val(book, f"{layer}_bb20_mid", i)),
+            self._line_eye(close, self._bar_val(book, f"{layer}_bb200_mid", i)),
+            self._line_eye(close, self._bar_val(book, f"{layer}_high_sma", i)),
+            self._line_eye(close, self._bar_val(book, f"{layer}_low_sma", i)),
+            self._cci_eye(c10),
+            self._cci_eye(c100),
+            self._cci_diff_eye(c10, self._bar_val(book, f"{layer}_cci10_sma", i)),
+            self._cci_diff_eye(c100, self._bar_val(book, f"{layer}_cci100_sma", i)),
+            self._span_delta(self._bb_width(book, layer, i), self._bb_width(book, layer, prev)),
+            self._span_delta(self._cci_span(book, layer, i), self._cci_span(book, layer, prev)),
+        ]
+
+    def _tf_side(self, book: dict, layer: str, i: int) -> float:
+        close = self._bar_val(book, f"{layer}_close", i)
+        mid200 = self._bar_val(book, f"{layer}_bb200_mid", i)
+        mid20 = self._bar_val(book, f"{layer}_bb20_mid", i)
+        loc = np.nan
+        if np.isfinite(close) and np.isfinite(mid200):
+            loc = float(close) - float(mid200)
+        elif np.isfinite(close) and np.isfinite(mid20):
+            loc = float(close) - float(mid20)
+        loc_side = 0.0
+        if np.isfinite(loc) and loc != 0.0:
+            loc_side = 1.0 if loc > 0.0 else -1.0
+        c10 = self._bar_val(book, f"{layer}_cci10", i)
+        c100 = self._bar_val(book, f"{layer}_cci100", i)
+        cci_side = 0.0
+        if np.isfinite(c10) and np.isfinite(c100):
+            if c10 > 0.0 and c100 > 0.0:
+                cci_side = 1.0
+            elif c10 < 0.0 and c100 < 0.0:
+                cci_side = -1.0
+        if loc_side != 0.0 and cci_side != 0.0 and loc_side != cci_side:
+            return 0.0
+        return loc_side if loc_side != 0.0 else cci_side
+
+    def _tf_deep(self, book: dict, layer: str, i: int) -> bool:
+        close = self._bar_val(book, f"{layer}_close", i)
+        mid200 = self._bar_val(book, f"{layer}_bb200_mid", i)
+        far = abs(self._line_eye(close, mid200)) >= 0.50
+        c10 = abs(self._cci_eye(self._bar_val(book, f"{layer}_cci10", i)))
+        c100 = abs(self._cci_eye(self._bar_val(book, f"{layer}_cci100", i)))
+        return bool(far or max(c10, c100) >= 0.76)
+
+    def _set_state(self, book: dict, i: int) -> list[float]:
+        out = [0.0, 0.0, 0.0, 0.0]
+        watch = self._tf_side(book, "fast", i)
+        support = self._tf_side(book, "mid", i)
+        slow = self._tf_side(book, "slow", i)
+        anchor = slow if slow != 0.0 else support
+        if watch == 0.0 or anchor == 0.0:
+            return out
+        if watch == anchor:
+            out[0] = 1.0
+            return out
+        if support != 0.0 and support == watch and support == -anchor:
+            out[3] = 1.0
+            return out
+        anchor_layer = "slow" if slow != 0.0 else "mid"
+        if self._tf_deep(book, anchor_layer, i) and self._tf_deep(book, "fast", i):
+            out[2] = 1.0
+            return out
+        out[1] = 1.0
+        return out
+
+    def _set_think_eyes(self, book: dict, set_id: int, i: int) -> list[float]:
+        parts: list[float] = []
+        for layer in ("fast", "mid", "slow"):
+            parts.extend(self._tf_think_eyes(book, layer, i, _tf_bars(set_id, layer)))
+        parts.extend(self._set_state(book, i))
+        return parts
+
     def _obs(self) -> np.ndarray:
         tod = 0.0
         if self.t_end > self.t:
@@ -405,12 +590,22 @@ class GoalPortfolioEnv:
             for set_id in SETS:
                 book = self._book(symbol, set_id)
                 if book is None:
-                    parts.extend([0.0] * 26)
+                    parts.extend([0.0] * OBS_SET_OLD)
                     continue
                 parts.append(1.0 if book["buy_ok"][i] else 0.0)
                 parts.append(1.0 if book["sell_ok"][i] else 0.0)
                 for layer in ("fast", "mid", "slow"):
                     parts.extend(self._layer_eyes(book, layer, i))
+        parts.extend(self._book_block())
+        for symbol in self.symbols:
+            parts.extend(self._five_m_eyes(symbol, i))
+        for symbol in self.symbols:
+            for set_id in SETS:
+                book = self._book(symbol, set_id)
+                if book is None:
+                    parts.extend([0.0] * OBS_SET_NEW)
+                    continue
+                parts.extend(self._set_think_eyes(book, set_id, i))
         return np.nan_to_num(np.array(parts, dtype=np.float32), nan=0.0)
 
     def reset_day(self, day_i: int) -> tuple[np.ndarray, np.ndarray]:
