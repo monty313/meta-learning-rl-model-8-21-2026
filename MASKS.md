@@ -104,70 +104,47 @@ Both CCIs must pass. If one fails, this lock is off.
 
 ---
 
-## LOCK 9 — 5m CCI 30 and 100 vs SMA(1)+2 and +100 / −100 (wait)
+## LOCK 9 — wait mask on 5m / 1m / 15m (CCI 30 and 100 vs SMA(1)+2)
 
-Set 2 FAST 5m only. Same CCI pair as lock 7. Applied SMA = SMA(1) shift +2 (the CCI from two 5m bars ago).
-Same idiom as lock 7: one side passes only if CCI vs its SMA **and** CCI vs the level.
+One lock. Three charts. Wait is illegal if any clause fires. There is no LOCK 10 or LOCK 11.
 
 ```
 A = CCI(30)  with  SMA(1) shift +2
 B = CCI(100) with  SMA(1) shift +2
-one_above(cci, sma) = (cci > sma) and (cci > +100)
-one_below(cci, sma) = (cci < sma) and (cci < −100)
-fire_up = one_above(A) and one_above(B)
-fire_dn = one_below(A) and one_below(B)
-L9_fire = fire_up or fire_dn
 ```
 
-Both CCIs must pass. If one fails, this lock is off.
+Set 2 FAST 5m:
 
-- fire_up → **no wait**
-- fire_dn → **no wait**
+```
+one_above_5m(cci, sma) = (cci > sma) and (cci > +100)
+one_below_5m(cci, sma) = (cci < sma) and (cci < −100)
+fire_5m = (one_above_5m(A) and one_above_5m(B)) or (one_below_5m(A) and one_below_5m(B))
+```
 
-Off (not a fire): missing / not finite; equal line (`cci == sma`); one CCI failing its pair; if applying L9 would make `A_legal` empty → L9 is off.
+Set 1 FAST 1m. No level:
+
+```
+one_above_1m(cci, sma) = (cci > sma)
+one_below_1m(cci, sma) = (cci < sma)
+fire_1m = (one_above_1m(A) and one_above_1m(B)) or (one_below_1m(A) and one_below_1m(B))
+```
+
+Set 3 FAST 15m:
+
+```
+one_above_15m(cci, sma) = (cci > sma) and (cci > +50)
+one_below_15m(cci, sma) = (cci < sma) and (cci < −50)
+fire_15m = (one_above_15m(A) and one_above_15m(B)) or (one_below_15m(A) and one_below_15m(B))
+```
+
+```
+L9_fire = fire_5m or fire_1m or fire_15m
+```
+
+Both CCIs must pass on a clause. If one fails, that clause is off.
+
+- `L9_fire` → **no wait**
+
+Off per clause: missing / not finite; equal line (`cci == sma`); one CCI failing its pair; if applying L9 would make `A_legal` empty → L9 is off.
 
 When it fires: WAIT is illegal. L9 does not block buy, sell, or close. L9 does not invert into a buy or sell signal.
-
----
-
-## LOCK 10 — 1m CCI 30 and 100 vs SMA(1)+2 (wait)
-
-Set 1 FAST 1m only. Applied SMA = SMA(1) shift +2 (the CCI from two 1m bars ago).
-No level. No downside flip.
-
-```
-A = CCI(30)  with  SMA(1) shift +2
-B = CCI(100) with  SMA(1) shift +2
-one_above(cci, sma) = (cci > sma)
-fire = one_above(A) and one_above(B)
-```
-
-Both CCIs must pass. If one fails, this lock is off.
-
-- fire → **no wait**
-
-Off (not a fire): missing / not finite; equal line (`cci == sma`); one CCI failing its pair; if applying L10 would make `A_legal` empty → L10 is off.
-
-When it fires: WAIT is illegal. L10 does not block buy, sell, or close. L10 does not invert into a buy or sell signal.
-
----
-
-## LOCK 11 — 15m CCI 30 and 100 vs SMA(1)+2 and +50 (wait)
-
-Set 3 FAST 15m only. Applied SMA = SMA(1) shift +2 (the CCI from two 15m bars ago).
-No downside flip.
-
-```
-A = CCI(30)  with  SMA(1) shift +2
-B = CCI(100) with  SMA(1) shift +2
-one_above(cci, sma) = (cci > sma) and (cci > +50)
-fire = one_above(A) and one_above(B)
-```
-
-Both CCIs must pass. If one fails, this lock is off.
-
-- fire → **no wait**
-
-Off (not a fire): missing / not finite; equal line (`cci == sma`); one CCI failing its pair; if applying L11 would make `A_legal` empty → L11 is off.
-
-When it fires: WAIT is illegal. L11 does not block buy, sell, or close. L11 does not invert into a buy or sell signal.
