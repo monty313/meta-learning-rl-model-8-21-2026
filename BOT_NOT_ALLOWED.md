@@ -868,13 +868,12 @@ If CCI 10 or CCI 100 fails its check → no lock 8.
 
 ---
 
-## Indicators for LOCK 9 (Set 2 / Group B)
+## Indicators for LOCK 9 (one wait mask)
 
-On FAST only. FAST for Set 2 is **5m**.
+This is one **wait** lock. There is no LOCK 10. There is no LOCK 11.
+“For buys” / “for sells” are the two sides of this wait mask. They are not a buy lock or a sell lock.
 
-This is a **wait** lock.
-
-There are **two** indicators. Not four.
+There are **two** indicators. Same pair on each chart.
 
 ```
 Indicator A     CCI 30     +  SMA applied to that CCI
@@ -891,71 +890,58 @@ A = CCI(30)   with   SMA(1) shift +2  on it
 B = CCI(100)  with   SMA(1) shift +2  on it
 ```
 
-Shift +2 = the CCI from two 5m bars ago.
-
-Same idiom as lock 7: one side passes only if CCI vs its SMA **and** CCI vs the level.
-
 ```
-one_above(cci, sma) = (cci > sma) and (cci > +100)
-one_below(cci, sma) = (cci < sma) and (cci < −100)
-fire_up = one_above(A) and one_above(B)
-fire_dn = one_below(A) and one_below(B)
-L9_fire = fire_up or fire_dn
+Set 2 FAST 5m     own clause: both vs SMA and +100, or both vs SMA and −100
+Set 1 FAST 1m     AND Set 3 FAST 15m. 1m has no level. Neither chart fires alone.
 ```
 
-Lock 9 needs this on **CCI 30 and CCI 100 at the same time**.
-If one fails, this lock is off.
+```
+one_above_5m(cci, sma)  = (cci > sma) and (cci > +100)
+one_below_5m(cci, sma)  = (cci < sma) and (cci < −100)
+fire_5m  = (one_above_5m(A) and one_above_5m(B)) or (one_below_5m(A) and one_below_5m(B))
+
+one_above_1m(cci, sma)  = (cci > sma)
+one_below_1m(cci, sma)  = (cci < sma)
+one_above_15m(cci, sma) = (cci > sma) and (cci > +50)
+one_below_15m(cci, sma) = (cci < sma) and (cci < −50)
+pair_up = (one_above_1m(A) and one_above_1m(B)) and (one_above_15m(A) and one_above_15m(B))
+pair_dn = (one_below_1m(A) and one_below_1m(B)) and (one_below_15m(A) and one_below_15m(B))
+
+L9_fire = fire_5m or pair_up or pair_dn
+```
+
+`pair_up` = wait-mask “for buys”. `pair_dn` = wait-mask “for sells”. Both still only make wait illegal.
+
+Each clause needs **CCI 30 and CCI 100 at the same time**.
+If one fails, that clause is off.
+Off per clause: missing / not finite; equal line; one CCI failing its pair; missing/equal/one-fail on either chart of the 1m+15m pair → that pair is off; if applying L9 would make `A_legal` empty → L9 is off.
+
+This lock does not invert into a buy or sell signal. It is not a buy lock. It is not a sell lock.
 
 ---
 
-## LOCK 9 — Set 2 FAST (5m): CCI 30 and 100 vs SMA(1)+2 and +100 / −100 (wait)
+## LOCK 9 — wait mask (5m alone, or 1m AND 15m)
 
 **Status:** ON
-**Applies to:** Set 2 / Group B, FAST = 5m only
-**Action blocked:** WAIT
+**Applies to:** Set 2 FAST 5m alone, or Set 1 FAST 1m AND Set 3 FAST 15m together
+**Action blocked:** WAIT if `fire_5m` or `pair_up` or `pair_dn`
 **Other actions:** buy, sell, and close stay open. This lock does not invert into a buy or sell signal.
-**Other charts:** 30m and 1h are not in this lock
 
-This is one pair.
-WAIT locked on fire_up is written first (as given).
-WAIT locked on fire_dn is the flip of the signs. Both sides block wait.
-
-### 9A — WAIT locked (A and B both above +100)
+### 9A — WAIT locked on 5m (own clause)
 
 ### Plain words
 
 On the 5m chart:
-if CCI 30 is above its SMA **and** above +100
-AND
-CCI 100 is above its SMA **and** above +100
+if CCI 30 and CCI 100 are both above their SMA **and** above +100
+OR
+both below their SMA **and** below −100
 → the bot must not wait.
 
 ```
    A  CCI30  > SMA  and  > +100
    B  CCI100 > SMA  and  > +100
                     WAIT LOCKED
-```
 
-### Check (do this in order)
-
-1. Are we on Set 2 FAST (5m)?
-2. Are A and B finite (not missing)?
-3. CCI 30 > its SMA **and** CCI 30 > +100?
-4. CCI 100 > its SMA **and** CCI 100 > +100?
-5. After 1–4, would masking wait leave no legal action? If yes → this lock is off.
-6. If 1 through 4 are YES and 5 is no → **WAIT is illegal**
-
-### 9B — WAIT locked (A and B both below −100)  = flip of the signs of 9A
-
-### Plain words
-
-On the 5m chart:
-if CCI 30 is below its SMA **and** below −100
-AND
-CCI 100 is below its SMA **and** below −100
-→ the bot must not wait.
-
-```
    A  CCI30  < SMA  and  < −100
    B  CCI100 < SMA  and  < −100
                     WAIT LOCKED
@@ -965,17 +951,54 @@ CCI 100 is below its SMA **and** below −100
 
 1. Are we on Set 2 FAST (5m)?
 2. Are A and B finite (not missing)?
-3. CCI 30 < its SMA **and** CCI 30 < −100?
-4. CCI 100 < its SMA **and** CCI 100 < −100?
-5. After 1–4, would masking wait leave no legal action? If yes → this lock is off.
-6. If 1 through 4 are YES and 5 is no → **WAIT is illegal**
+3. Both above SMA and +100, or both below SMA and −100?
+4. After 1–3, would masking wait leave no legal action? If yes → this clause is off.
+5. If 1 through 3 are YES and 4 is no → **WAIT is illegal**
 
-### When this pair does NOT fire
+### 9B — WAIT locked on 1m AND 15m (pair_up / pair_dn)
 
-If a series is missing or not finite → no lock 9.
-If a CCI equals its SMA → no lock 9.
-If CCI 30 or CCI 100 fails its pair of checks → no lock 9.
-If applying this lock would leave no legal action → no lock 9.
+1m has no level. 1m alone does not fire. 15m alone does not fire.
+`pair_up` is the wait-mask “for buys”. `pair_dn` is the wait-mask “for sells”. Neither is a buy or sell lock.
+
+### Plain words
+
+if 1m CCI 30 and 100 are both above their SMA
+AND
+15m CCI 30 and 100 are both above their SMA **and** above +50
+→ the bot must not wait (`pair_up`).
+
+if 1m CCI 30 and 100 are both below their SMA
+AND
+15m CCI 30 and 100 are both below their SMA **and** below −50
+→ the bot must not wait (`pair_dn`).
+
+```
+   1m   A+B  > SMA
+   15m  A+B  > SMA  and  > +50
+                    WAIT LOCKED   pair_up
+
+   1m   A+B  < SMA
+   15m  A+B  < SMA  and  < −50
+                    WAIT LOCKED   pair_dn
+```
+
+### Check (do this in order)
+
+1. Are 1m and 15m both ready, A and B finite on both?
+2. pair_up: 1m both > SMA **and** 15m both > SMA and > +50?
+   or pair_dn: 1m both < SMA **and** 15m both < SMA and < −50?
+3. If either chart is missing, equal, or one CCI fails → that pair is off.
+4. After 1–3, would masking wait leave no legal action? If yes → this pair is off.
+5. If a pair is YES and 4 is no → **WAIT is illegal**
+
+### When this lock does NOT fire
+
+If a series is missing or not finite → that clause is off.
+If a CCI equals its SMA → that clause is off.
+If CCI 30 or CCI 100 fails its pair of checks → that clause is off.
+1m alone is not enough. 15m alone is not enough.
+If applying this lock would leave no legal action → L9 is off.
+A clause that is off does not invent a buy or sell lock.
 
 ### What the bot must do when locked
 
