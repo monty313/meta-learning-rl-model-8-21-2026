@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from rl.agent import MaskedPolicy
 from rl.close_bonus import (
+    GOAL_CASH,
     MASTER_OFFSET_15M_PLUS2,
     MASTER_OFFSET_1H_PLUS2,
     MASTER_OFFSET_30M_PLUS2,
@@ -142,21 +144,24 @@ class OffsetConventionTests(unittest.TestCase):
         self.assertEqual(legs["rsi_15m"], (70.0, 40.0, 65.0, 35.0))
         self.assertEqual(legs["rsi_1h"], (72.0, 41.0, 66.0, 36.0))
         self.assertTrue(cci_path_fires(legs["cci_5m"], legs["cci_30m"]))
+        src = Path(__file__).resolve().parents[1].joinpath("rl", "close_bonus.py").read_text(encoding="utf-8")
+        self.assertNotIn("cci10_sma", src)
+        self.assertNotIn("cci100_sma", src)
+        self.assertNotIn("i - 5", src)
 
 
 class GateTests(unittest.TestCase):
-    def test_ten_pct_of_runtime_goal_not_baked_25(self) -> None:
-        # Runtime 3% → need $30. A $25 winner would pass a baked 2.5% gate.
-        self.assertFalse(pnl_meets_goal(25.0, 0.03))
-        self.assertTrue(pnl_meets_goal(30.0, 0.03))
-        self.assertTrue(pnl_meets_goal(25.0, 0.025))
-        self.assertAlmostEqual(0.10 * 0.03 * INITIAL_BALANCE, 30.0)
-        self.assertNotEqual(LADDER_GOAL_PCT, 0.03)
+    def test_ten_pct_of_goal_cash_is_25_under_learn_lock(self) -> None:
+        self.assertAlmostEqual(GOAL_CASH, INITIAL_BALANCE * LADDER_GOAL_PCT)
+        self.assertAlmostEqual(0.10 * GOAL_CASH, 25.0)
+        self.assertFalse(pnl_meets_goal(24.99))
+        self.assertTrue(pnl_meets_goal(25.0))
+        self.assertTrue(pnl_meets_goal(40.0))
         self.assertEqual(CLOSE_BONUS_PNL_FRAC, 0.10)
 
     def test_loser_does_not_qualify(self) -> None:
-        self.assertFalse(pnl_meets_goal(-30.0, 0.03))
-        self.assertFalse(pnl_meets_goal(0.0, 0.03))
+        self.assertFalse(pnl_meets_goal(-25.0))
+        self.assertFalse(pnl_meets_goal(0.0))
 
     def test_cci_path_both_tfs_same_side(self) -> None:
         self.assertTrue(cci_path_fires(_over(), _over()))
@@ -190,20 +195,18 @@ class GateTests(unittest.TestCase):
 class PayTests(unittest.TestCase):
     def test_qualifying_close_adds_cash_delta_again(self) -> None:
         policy = MaskedPolicy(8, hidden=4, n_actions=3)
-        goal = 0.03
         delta = 40.0
-        frac = delta / (INITIAL_BALANCE * LADDER_GOAL_PCT)
-        blob = _blob([delta], goal, _legs(_over(), _over()))
+        frac = delta / GOAL_CASH
+        blob = _blob([], 0.025, _legs(_over(), _over()))
         batch = [
             _step(5, 0.0),
-            _step(1, frac, close_bonus=blob),
+            _step(1, 0.0, close_bonus=blob),
             _step(0, frac),
         ]
         cash = policy.closed_trade_pnl(batch)
-        self.assertAlmostEqual(cash[0], delta, places=5)
-        self.assertAlmostEqual(cash[1], delta, places=5)
+        self.assertAlmostEqual(cash[1], delta + delta, places=5)
         rets = policy.assign_trade_credit(batch)
-        self.assertAlmostEqual(rets[1], delta, places=5)
+        self.assertAlmostEqual(rets[1], delta + delta, places=5)
         self.assertEqual(rets[2], 0.0)
 
     def test_loser_does_not_pay(self) -> None:
@@ -222,14 +225,14 @@ class PayTests(unittest.TestCase):
         cash = policy.closed_trade_pnl(batch)
         self.assertAlmostEqual(cash[1], 0.0, places=5)
 
-    def test_below_ten_pct_runtime_goal_does_not_pay(self) -> None:
+    def test_below_ten_pct_goal_cash_does_not_pay(self) -> None:
         extra = extra_from_step(
-            _step(1, 0.0, close_bonus=_blob([25.0], 0.03, _legs(_over(), _over()))),
-            25.0,
+            _step(1, 0.0, close_bonus=_blob([], 0.025, _legs(_over(), _over()))),
+            24.99,
         )
         self.assertEqual(extra, 0.0)
         extra_ok = extra_from_step(
-            _step(1, 0.0, close_bonus=_blob([25.0], 0.025, _legs(_over(), _over()))),
+            _step(1, 0.0, close_bonus=_blob([], 0.025, _legs(_over(), _over()))),
             25.0,
         )
         self.assertEqual(extra_ok, 25.0)

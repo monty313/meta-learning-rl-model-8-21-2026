@@ -72,10 +72,11 @@ class MaskedPolicy:
         neutral, so the last bar (no next obs) is 0 — the open already
         holds the trade's marked PnL via WAIT collapse in assign_trade_credit.
 
-        CLOSE BONUS (pay, not a lock): Credit reads the gate from the BOOKS
-        at close (same offsets as L9). A qualifying chosen close adds that
-        close's cash Δ again. No cameras. No grow_obs. +1000 / day-hit /
-        streak / 70% stay out of G_t. Wait / flatten stay 0. No day stamp.
+        CLOSE BONUS (pay, not a lock): Credit reads the gate from BOOK
+        series at close (5m i-10, 30m i-60, 15m i-30, 1h i-120). Never
+        cci*_sma (+4). Never L7 i-5. Gate is cash Δ >= 0.10 * _GOAL_CASH
+        ($25 under the learn lock). Extra G_t is that close's cash Δ again.
+        No cameras. No grow_obs. +1000 stays out of G_t.
         """
         n = len(batch)
         cash = np.zeros(n, dtype=np.float64)

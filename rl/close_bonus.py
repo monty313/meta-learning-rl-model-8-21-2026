@@ -20,7 +20,10 @@ from typing import Any
 
 import numpy as np
 
-from rl.config import CLOSE_BONUS_PNL_FRAC, INITIAL_BALANCE
+from rl.config import CLOSE_BONUS_PNL_FRAC, INITIAL_BALANCE, LADDER_GOAL_PCT
+
+# Same dollars as 9fd6d53. Learn lock is 2.5% of $10k → $250. Gate is 10% of that = $25.
+GOAL_CASH = INITIAL_BALANCE * LADDER_GOAL_PCT
 
 # 1-min master encoding: shift +2 * timeframe minutes.
 MASTER_OFFSET_5M_PLUS2 = 10
@@ -71,22 +74,15 @@ def close_bonus_path_fires(cci_5m: tuple, cci_30m: tuple, rsi_15m: tuple, rsi_1h
     return rsi_path_fires(rsi_15m, rsi_1h)
 
 
-def runtime_daily_goal(daily_goal_pct: float, initial: float = INITIAL_BALANCE) -> float:
-    """THAT DAY's runtime daily goal. Not a baked 2.5%."""
-    return float(daily_goal_pct) * float(initial)
-
-
 def pnl_meets_goal(
     pnl: float,
-    daily_goal_pct: float,
-    initial: float = INITIAL_BALANCE,
+    goal_cash: float = GOAL_CASH,
     frac: float = CLOSE_BONUS_PNL_FRAC,
 ) -> bool:
-    """Winner whose fee-adjusted PnL is at least 10% of the runtime daily goal."""
+    """Close cash Δ >= 10% of _GOAL_CASH ($25 under the learn lock). Losers off."""
     if not np.isfinite(pnl) or float(pnl) <= 0.0:
         return False
-    need = frac * runtime_daily_goal(daily_goal_pct, initial)
-    return float(pnl) >= need
+    return float(pnl) >= frac * float(goal_cash)
 
 
 def is_chosen_close(action: int, open_start: int = 3) -> bool:
@@ -116,7 +112,7 @@ def _pair_at(book: dict | None, layer: str, a: str, b: str, i: int, offset: int)
 
 
 def legs_from_books(books: dict, i: int, symbol: str = "US30") -> dict[str, tuple]:
-    """Read bonus legs off existing book layers (Set 2 fast/mid, Set 3 fast/mid)."""
+    """+2 from book series on the 1m clock. Not *_sma (+4). Not L7 i-5."""
     sets = books.get(symbol) or {}
     book2 = sets.get(2)
     book3 = sets.get(3)
@@ -140,28 +136,11 @@ def books_path_fires(legs: dict[str, tuple] | None) -> bool:
     )
 
 
-def close_bonus_dollars(
-    pnls: list[float],
-    daily_goal_pct: float,
-    legs: dict[str, tuple],
-    initial: float = INITIAL_BALANCE,
-) -> float:
-    """Qualifying close cash to add again into G_t. 0 if the book path is off."""
-    if not books_path_fires(legs):
-        return 0.0
-    total = 0.0
-    for pnl in pnls:
-        if pnl_meets_goal(pnl, daily_goal_pct, initial):
-            total += float(pnl)
-    return total
-
-
 def extra_from_step(step: dict[str, Any], cash_delta: float = 0.0) -> float:
-    """Extra G_t = that close's cash Δ again. Wait / flatten / no books → 0.
+    """Extra G_t = that close's 9fd6d53 cash Δ again. Wait / flatten → 0.
 
-    Keeps the 9fd6d53 climb as the first copy. This is a second copy of the
-    close's fee-adjusted cash (env close PnL if present, else this bar's Δ).
-    +1000 / day-hit / streak never enter.
+    Path is read from book series at i / i−offset. Never cci*_sma (+4).
+    Never L7 i−5. +1000 / day-hit / streak never enter.
     """
     blob = step.get("close_bonus")
     if not blob:
@@ -169,15 +148,9 @@ def extra_from_step(step: dict[str, Any], cash_delta: float = 0.0) -> float:
     open_start = int(blob.get("open_start", step.get("open_start", 3)))
     if not is_chosen_close(step.get("action", 0), open_start):
         return 0.0
-    legs = blob.get("legs")
-    if not books_path_fires(legs):
+    if not books_path_fires(blob.get("legs")):
         return 0.0
-    daily_goal_pct = float(blob["daily_goal_pct"])
-    initial = float(blob.get("initial", INITIAL_BALANCE))
-    pnls = [float(p) for p in (blob.get("pnls") or [])]
-    if pnls:
-        return close_bonus_dollars(pnls, daily_goal_pct, legs, initial)
-    if pnl_meets_goal(cash_delta, daily_goal_pct, initial):
+    if pnl_meets_goal(cash_delta):
         return float(cash_delta)
     return 0.0
 
