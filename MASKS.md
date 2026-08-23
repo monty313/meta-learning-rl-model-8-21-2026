@@ -101,3 +101,17 @@ Both CCIs must pass. If one fails, this lock is off.
 
 - CCI 10 > 0 **and** CCI 100 > 0 → **no sell**
 - CCI 10 < 0 **and** CCI 100 < 0 → **no buy**
+
+---
+
+## LOCK 9 — 5m CCI 30 and 100 vs SMA(1)+2 and +100 / −100 (wait)
+
+Applied SMA = SMA(1) shift +2 (the CCI from two 5m bars ago).
+Both CCIs must pass. If one fails, this lock is off.
+Equal line, or 5m not ready / missing series → off.
+If applying this lock would make the legal action set empty, this lock is off (do not crash).
+
+- CCI > its SMA **and** CCI > +100, on both 30 and 100 → **no wait**
+- CCI < its SMA **and** CCI < −100, on both 30 and 100 → **no wait**  (exact flip of the sides / signs; same blocked action)
+
+This lock does not block buy, sell, or close.
