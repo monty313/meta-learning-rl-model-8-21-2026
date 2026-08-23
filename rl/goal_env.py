@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from rl.config import INITIAL_BALANCE, LONDON_HOURS, MAX_POSITIONS, NY_HOURS, SETS, SIZE_FRACS
-from rl.locks import close_blocked_5m, close_blocked_5m_cci
+from rl.locks import apply_lock9_wait, close_blocked_5m, close_blocked_5m_cci, wait_blocked_5m_cci
 from rl.rewards import load_rewards
 from rl.specs import cost_dollars, lots_for_frac, pnl_dollars
 from rl.universe import day_slices
@@ -336,6 +336,22 @@ class GoalPortfolioEnv:
             return True
         return False
 
+    def _lock9_fires(self) -> bool:
+        """Set 2 FAST 5m CCI 30 and 100 vs SMA(1)+2 and ±100."""
+        i = self._bar()
+        for symbol in self.symbols:
+            book5 = self._book(symbol, 2)
+            if book5 is None:
+                continue
+            if wait_blocked_5m_cci(
+                self._bar_val(book5, "fast_cci30", i),
+                self._bar_val(book5, "fast_cci30", i - 10),
+                self._bar_val(book5, "fast_cci100", i),
+                self._bar_val(book5, "fast_cci100", i - 10),
+            ):
+                return True
+        return False
+
     def mask(self) -> np.ndarray:
         m = np.zeros(self.n_actions, dtype=np.bool_)
         m[WAIT] = True
@@ -347,27 +363,24 @@ class GoalPortfolioEnv:
                 self._close_blocked(p) for p in self.positions if p.symbol == symbol
             ):
                 m[2 + i] = True
-        if not self._in_session():
-            return m
-        if len(self.positions) >= MAX_POSITIONS:
-            return m
-        have_pos = {(p.symbol, p.set_id, p.side): p for p in self.positions}
-        for a in range(self.open_start, self.n_actions):
-            spec = self.decode(a)
-            existing = have_pos.get((spec["symbol"], spec["set_id"], spec["side"]))
-            if existing is not None and (len(existing.slices) >= 2 or not self._is_winner(existing)):
-                continue
-            b = self._book(spec["symbol"], spec["set_id"])
-            i = self._bar()
-            if b is None or not b["ready"][i]:
-                continue
-            if self.one_size and abs(float(spec["frac"]) - 1.0) > 1e-9:
-                continue
-            if spec["side"] > 0 and b["buy_ok"][i]:
-                m[a] = True
-            if spec["side"] < 0 and b["sell_ok"][i]:
-                m[a] = True
-        return m
+        if self._in_session() and len(self.positions) < MAX_POSITIONS:
+            have_pos = {(p.symbol, p.set_id, p.side): p for p in self.positions}
+            for a in range(self.open_start, self.n_actions):
+                spec = self.decode(a)
+                existing = have_pos.get((spec["symbol"], spec["set_id"], spec["side"]))
+                if existing is not None and (len(existing.slices) >= 2 or not self._is_winner(existing)):
+                    continue
+                b = self._book(spec["symbol"], spec["set_id"])
+                i = self._bar()
+                if b is None or not b["ready"][i]:
+                    continue
+                if self.one_size and abs(float(spec["frac"]) - 1.0) > 1e-9:
+                    continue
+                if spec["side"] > 0 and b["buy_ok"][i]:
+                    m[a] = True
+                if spec["side"] < 0 and b["sell_ok"][i]:
+                    m[a] = True
+        return apply_lock9_wait(m, self._lock9_fires())
 
     def _cci_eye(self, value) -> float:
         if value is None or not np.isfinite(value):

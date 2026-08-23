@@ -8,6 +8,9 @@ import numpy as np
 
 from rl.config import BUY, HOLD, LOCK3_BUY_LEVEL, LOCK3_SELL_LEVEL, SELL
 
+LOCK9_UP_LEVEL = 100.0
+LOCK9_DN_LEVEL = -100.0
+
 
 def _one_sell(cci: float, sma: float, level: float) -> bool:
     return cci > sma and cci > level
@@ -15,6 +18,39 @@ def _one_sell(cci: float, sma: float, level: float) -> bool:
 
 def _one_buy(cci: float, sma: float, level: float) -> bool:
     return cci < sma and cci < level
+
+
+def one_above(cci: float, sma: float) -> bool:
+    """L9: CCI vs its SMA(1)+2 and vs +100."""
+    return _one_sell(cci, sma, LOCK9_UP_LEVEL)
+
+
+def one_below(cci: float, sma: float) -> bool:
+    """L9: CCI vs its SMA(1)+2 and vs −100."""
+    return _one_buy(cci, sma, LOCK9_DN_LEVEL)
+
+
+def wait_blocked_5m_cci(
+    cci30: float,
+    sma30: float,
+    cci100: float,
+    sma100: float,
+) -> bool:
+    """Lock 9: 5m CCI 30 and 100 vs SMA(1)+2 and ±100. True = cannot wait."""
+    vals = (cci30, sma30, cci100, sma100)
+    if not all(np.isfinite(v) for v in vals):
+        return False
+    fire_up = one_above(cci30, sma30) and one_above(cci100, sma100)
+    fire_dn = one_below(cci30, sma30) and one_below(cci100, sma100)
+    return bool(fire_up or fire_dn)
+
+
+def apply_lock9_wait(mask: np.ndarray, fire: bool) -> np.ndarray:
+    """WAIT (index 0) is illegal only if L9 fired and some other action remains."""
+    out = np.array(mask, copy=True, dtype=np.bool_)
+    if fire and out.size > 1 and bool(np.any(out[1:])):
+        out[0] = False
+    return out
 
 
 def close_blocked_5m(side: int, now: float, ago2: float) -> bool:
