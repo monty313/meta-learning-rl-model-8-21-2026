@@ -875,26 +875,30 @@ This is **one wait mask**. Not a buy lock. Not a sell lock. Does not invert.
 Same pair on each FAST chart:
 
 ```
-A = CCI(30)   with   SMA(1) shift +2
-B = CCI(100)  with   SMA(1) shift +2
+A = CCI(30) vs its applied SMA(1) shift +2
+B = CCI(100) vs its applied SMA(1) shift +2
 ```
+
+Every CCI in this lock is vs its applied SMA(1) shift +2. Do not write a bare CCI-vs-SMA.
 
 5m is its own clause. It is not ANDed into the 1m+15m pair.
 
 ```
 Set 2 FAST 5m
-fire_up = both (cci > sma and cci > +100)
-fire_dn = both (cci < sma and cci < −100)
+fire_up = both vs applied SMA(1) shift +2 and +100
+fire_dn = both vs applied SMA(1) shift +2 and −100
 5m_clause = fire_up or fire_dn
 ```
 
-1m and 15m work together (AND across charts). Both CCIs must pass on that chart.
+1m and 15m work together (AND across charts). Both CCIs must pass on that chart vs their applied SMA(1) shift +2.
 
 ```
-1m  Set 1 FAST   one_above = (cci > sma)                 one_below = (cci < sma)                 no level
-15m Set 3 FAST   one_above = (cci > sma and cci > +50)   one_below = (cci < sma and cci < −50)
-pair_up  (“for buys”)  = 1m both above AND 15m both above
-pair_dn  (“for sells”) = 1m both below AND 15m both below
+1m  Set 1 FAST   both vs applied SMA(1) shift +2                 (no level)
+15m Set 3 FAST   both vs applied SMA(1) shift +2 and ±50
+pair_up  (“for buys”)  = 1m both above their applied SMA(1) shift +2
+                         AND 15m both above their applied SMA(1) shift +2 and +50
+pair_dn  (“for sells”) = 1m both below their applied SMA(1) shift +2
+                         AND 15m both below their applied SMA(1) shift +2 and −50
 ```
 
 The buy/sell labels name the side of the pair. Both sides still mask **wait** only.
@@ -903,7 +907,7 @@ The buy/sell labels name the side of the pair. Both sides still mask **wait** on
 L9_fire = 5m_clause OR pair_up OR pair_dn
 ```
 
-Off per chart: missing / not finite; equal line (`cci == sma`); one CCI failing its pair.
+Off per chart: missing / not finite; equal line (CCI == its applied SMA(1) shift +2); one CCI failing its pair.
 If 1m or 15m is off, that pair is off. 5m off does not kill the pair. Pair off does not kill 5m.
 If applying would empty `A_legal` → off, wait stays.
 
@@ -927,8 +931,10 @@ AND
 ### 5m clause — Set 2 FAST (own clause)
 
 ```
-   fire_up   A and B   > SMA  and  > +100
-   fire_dn   A and B   < SMA  and  < −100
+   A = CCI(30) vs its applied SMA(1) shift +2
+   B = CCI(100) vs its applied SMA(1) shift +2
+   fire_up   A and B   above applied SMA(1) shift +2  and  > +100
+   fire_dn   A and B   below applied SMA(1) shift +2  and  < −100
    5m_clause = fire_up or fire_dn
                     WAIT LOCKED
 ```
@@ -938,8 +944,12 @@ AND
 ### pair_up — 1m AND 15m both above  (“for buys”, wait only)
 
 ```
-   1m   A and B   > SMA
-   15m  A and B   > SMA  and  > +50
+   1m   A = CCI(30) vs its applied SMA(1) shift +2
+   1m   B = CCI(100) vs its applied SMA(1) shift +2
+   1m   A and B   above applied SMA(1) shift +2                 (no level)
+   15m  A = CCI(30) vs its applied SMA(1) shift +2
+   15m  B = CCI(100) vs its applied SMA(1) shift +2
+   15m  A and B   above applied SMA(1) shift +2  and  > +50
                     WAIT LOCKED
 ```
 
@@ -948,8 +958,12 @@ AND
 ### pair_dn — 1m AND 15m both below  (“for sells”, wait only)
 
 ```
-   1m   A and B   < SMA
-   15m  A and B   < SMA  and  < −50
+   1m   A = CCI(30) vs its applied SMA(1) shift +2
+   1m   B = CCI(100) vs its applied SMA(1) shift +2
+   1m   A and B   below applied SMA(1) shift +2                 (no level)
+   15m  A = CCI(30) vs its applied SMA(1) shift +2
+   15m  B = CCI(100) vs its applied SMA(1) shift +2
+   15m  A and B   below applied SMA(1) shift +2  and  < −50
                     WAIT LOCKED
 ```
 
@@ -957,11 +971,11 @@ AND
 
 ### Check (do this in order)
 
-1. 5m: finite? both (cci > sma and cci > +100), or both (cci < sma and cci < −100)? → 5m_clause
-2. 1m: finite? both (cci > sma), or both (cci < sma)? No level. If 1m is off, the pair is off.
-3. 15m: finite? both (cci > sma and cci > +50), or both (cci < sma and cci < −50)? If 15m is off, the pair is off.
-4. pair_up = 1m both above AND 15m both above?
-5. pair_dn = 1m both below AND 15m both below?
+1. 5m: finite? both vs applied SMA(1) shift +2 and +100, or both vs applied SMA(1) shift +2 and −100? → 5m_clause
+2. 1m: finite? both vs applied SMA(1) shift +2 (no level)? If 1m is off, the pair is off.
+3. 15m: finite? both vs applied SMA(1) shift +2 and +50, or both vs applied SMA(1) shift +2 and −50? If 15m is off, the pair is off.
+4. pair_up = 1m both above their applied SMA(1) shift +2 AND 15m both above their applied SMA(1) shift +2 and +50?
+5. pair_dn = 1m both below their applied SMA(1) shift +2 AND 15m both below their applied SMA(1) shift +2 and −50?
 6. L9_fire = 5m_clause OR pair_up OR pair_dn?
 7. Would masking wait empty `A_legal`? If yes → this lock is off, wait stays.
 8. If 6 is YES and 7 is no → **WAIT is illegal**
@@ -969,8 +983,8 @@ AND
 ### When it does NOT fire
 
 If a series is missing or not finite → that chart is off.
-If a CCI equals its SMA → that chart is off.
-If one CCI fails its pair → that chart is off.
+If a CCI equals its applied SMA(1) shift +2 → that chart is off.
+If one CCI fails its pair vs its applied SMA(1) shift +2 → that chart is off.
 If 1m or 15m is off → that pair is off (5m can still fire).
 If 5m is off → the pair can still fire.
 If neither 5m_clause nor pair_up nor pair_dn fires → no lock 9.
