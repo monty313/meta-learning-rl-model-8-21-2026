@@ -7,7 +7,14 @@ from dataclasses import dataclass
 import numpy as np
 
 from rl.config import INITIAL_BALANCE, LONDON_HOURS, MAX_POSITIONS, NY_HOURS, SETS, SIZE_FRACS
-from rl.locks import apply_lock9_wait, close_blocked_5m, close_blocked_5m_cci, wait_blocked_5m_cci
+from rl.locks import (
+    apply_lock9_wait,
+    close_blocked_5m,
+    close_blocked_5m_cci,
+    wait_blocked_1m_cci,
+    wait_blocked_5m_cci,
+    wait_blocked_15m_cci,
+)
 from rl.rewards import load_rewards
 from rl.specs import cost_dollars, lots_for_frac, pnl_dollars
 from rl.universe import day_slices
@@ -352,6 +359,41 @@ class GoalPortfolioEnv:
                 return True
         return False
 
+    def _lock10_fires(self) -> bool:
+        """Set 1 FAST 1m CCI 30 and 100 vs SMA(1)+2. No level. Above only."""
+        i = self._bar()
+        for symbol in self.symbols:
+            book1 = self._book(symbol, 1)
+            if book1 is None:
+                continue
+            if wait_blocked_1m_cci(
+                self._bar_val(book1, "fast_cci30", i),
+                self._bar_val(book1, "fast_cci30", i - 2),
+                self._bar_val(book1, "fast_cci100", i),
+                self._bar_val(book1, "fast_cci100", i - 2),
+            ):
+                return True
+        return False
+
+    def _lock11_fires(self) -> bool:
+        """Set 3 FAST 15m CCI 30 and 100 vs SMA(1)+2 and +50. Above only."""
+        i = self._bar()
+        for symbol in self.symbols:
+            book15 = self._book(symbol, 3)
+            if book15 is None:
+                continue
+            if wait_blocked_15m_cci(
+                self._bar_val(book15, "fast_cci30", i),
+                self._bar_val(book15, "fast_cci30", i - 30),
+                self._bar_val(book15, "fast_cci100", i),
+                self._bar_val(book15, "fast_cci100", i - 30),
+            ):
+                return True
+        return False
+
+    def _wait_lock_fires(self) -> bool:
+        return self._lock9_fires() or self._lock10_fires() or self._lock11_fires()
+
     def mask(self) -> np.ndarray:
         m = np.zeros(self.n_actions, dtype=np.bool_)
         m[WAIT] = True
@@ -380,7 +422,7 @@ class GoalPortfolioEnv:
                     m[a] = True
                 if spec["side"] < 0 and b["sell_ok"][i]:
                     m[a] = True
-        return apply_lock9_wait(m, self._lock9_fires())
+        return apply_lock9_wait(m, self._wait_lock_fires())
 
     def _cci_eye(self, value) -> float:
         if value is None or not np.isfinite(value):

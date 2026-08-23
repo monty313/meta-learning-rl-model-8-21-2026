@@ -26,14 +26,11 @@ Exploration (entropy, ε, noise) is applied **after** the mask, never before. Sa
 - L7: CCI 30 and 100 both > their SMA(1)+1 and > +50 → close-buy illegal; the flip vs −50 → close-sell illegal.
 - Equal lines or one CCI failing its pair → that lock is **off**, not inverted.
 
-**Wait (L9 as written)**
+**Wait (L9, L10, L11 as written)**
 
-Wait is legal unless LOCK 9 fires. It is not always legal.
+Wait is legal unless L9 or L10 or L11 fires **and** some other action remains in `A_legal`. It is not always legal.
 
-Set 2 FAST 5m only.
-A = CCI(30) with SMA(1) shift +2
-B = CCI(100) with SMA(1) shift +2
-Same idiom as L7: one side passes only if CCI vs its SMA AND CCI vs the level.
+L9 — Set 2 FAST 5m only. A = CCI(30) SMA(1)+2. B = CCI(100) SMA(1)+2.
 
 ```
 one_above(cci, sma) = (cci > sma) and (cci > +100)
@@ -43,14 +40,30 @@ fire_dn = one_below(A) and one_below(B)
 L9_fire = fire_up or fire_dn
 ```
 
-When it fires: WAIT is illegal. L9 does not block buy, sell, or close. L9 does not invert into a buy or sell signal.
+L10 — Set 1 FAST 1m only. A = CCI(30) SMA(1)+2. B = CCI(100) SMA(1)+2.
+No level. Above only. No downside flip.
 
-Off (not a fire):
+```
+one_above(cci, sma) = (cci > sma)
+fire = one_above(A) and one_above(B)
+```
+
+L11 — Set 3 FAST 15m only. A = CCI(30) SMA(1)+2. B = CCI(100) SMA(1)+2.
+Above only vs SMA and +50. No downside flip.
+
+```
+one_above(cci, sma) = (cci > sma) and (cci > +50)
+fire = one_above(A) and one_above(B)
+```
+
+When any of them fires: WAIT is illegal. They do not block buy, sell, or close. They do not invert into a buy or sell signal.
+
+Off (not a fire) for each:
 
 - missing / not finite series
 - equal line (`cci == sma`)
 - one CCI failing its pair
-- if applying L9 would make `A_legal` empty → L9 is off (do not crash). If the set without wait is empty, leave wait legal.
+- if applying the wait-mask would make `A_legal` empty → that lock is off (do not crash). If the set without wait is empty, leave wait legal.
 
 **Unknown**
 
@@ -60,14 +73,14 @@ Off (not a fire):
 
 **Forced exits are not locks**
 
-EOD, daily goal, daily risk, lock flatten, 10% trade-risk cut still execute. They are not a reason to drop L6/L7/L9. They are not exploration.
+EOD, daily goal, daily risk, lock flatten, 10% trade-risk cut still execute. They are not a reason to drop L6/L7/L9/L10/L11. They are not exploration.
 
 ---
 
 ## What the learner may explore
 
-- **Wait** is legal except when L9 fires and some other action remains in `A_legal`.
-- **Legal opens:** buy only when no buy-lock hits; sell only when no sell-lock hits. If both sides are legal, the policy may choose. If neither is, and L9 is off, wait.
+- **Wait** is legal except when L9 or L10 or L11 fires and some other action remains in `A_legal`.
+- **Legal opens:** buy only when no buy-lock hits; sell only when no sell-lock hits. If both sides are legal, the policy may choose. If neither is, and no wait-lock is on, wait.
 - **Legal closes:** learned close of a long only when L6/L7 do not block close-buy; learned close of a short only when they do not block close-sell.
 
 ---

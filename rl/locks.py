@@ -46,11 +46,40 @@ def wait_blocked_5m_cci(
 
 
 def apply_lock9_wait(mask: np.ndarray, fire: bool) -> np.ndarray:
-    """WAIT (index 0) is illegal only if L9 fired and some other action remains."""
+    """WAIT (index 0) is illegal only if a wait-lock fired and some other action remains."""
     out = np.array(mask, copy=True, dtype=np.bool_)
     if fire and out.size > 1 and bool(np.any(out[1:])):
         out[0] = False
     return out
+
+
+def wait_blocked_1m_cci(
+    cci30: float,
+    sma30: float,
+    cci100: float,
+    sma100: float,
+) -> bool:
+    """Lock 10: 1m CCI 30 and 100 vs SMA(1)+2. No level. Above only."""
+    vals = (cci30, sma30, cci100, sma100)
+    if not all(np.isfinite(v) for v in vals):
+        return False
+    return bool((cci30 > sma30) and (cci100 > sma100))
+
+
+def wait_blocked_15m_cci(
+    cci30: float,
+    sma30: float,
+    cci100: float,
+    sma100: float,
+) -> bool:
+    """Lock 11: 15m CCI 30 and 100 vs SMA(1)+2 and +50. Above only."""
+    vals = (cci30, sma30, cci100, sma100)
+    if not all(np.isfinite(v) for v in vals):
+        return False
+    return bool(
+        _one_sell(cci30, sma30, LOCK3_SELL_LEVEL)
+        and _one_sell(cci100, sma100, LOCK3_SELL_LEVEL)
+    )
 
 
 def close_blocked_5m(side: int, now: float, ago2: float) -> bool:
