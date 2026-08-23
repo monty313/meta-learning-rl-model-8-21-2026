@@ -104,36 +104,48 @@ Both CCIs must pass. If one fails, this lock is off.
 
 ---
 
-## LOCK 9 — wait (three FAST clauses, SMA(1) shift +2)
+## LOCK 9 — wait (5m alone, or 1m AND 15m)
 
-One lock. Wait is illegal if **any** clause fires **and** `A_legal` without wait is non-empty.
+One lock. `L9_fire = 5m_clause OR pair_up OR pair_dn`.
+If it fires **and** `A_legal` without wait is non-empty → wait illegal.
 If applying L9 would empty `A_legal`, L9 is off and wait stays.
 L9 does not block buy, sell, or close. L9 does not invert.
+Mark labeled sides “for buys” / “for sells”; both still only mask wait.
 
-A = CCI(30). B = CCI(100). Both CCIs must pass on that clause. One fail = that clause is off.
+A = CCI(30). B = CCI(100). Both must pass on that chart. One fail = that chart is off.
 
-**Clause 1 — Set 2 FAST 5m** (shift +2 = `i-10`)
+**5m — Set 2 FAST** (SMA(1) shift +2 = `i-10`). Own clause.
 
 ```
 fire_up = both CCI (cci > sma and cci > +100)
 fire_dn = both CCI (cci < sma and cci < −100)
+5m_clause = fire_up or fire_dn
 ```
 
-**Clause 2 — Set 1 FAST 1m** (shift +2 = `i-2`)
+**1m+15m pair (AND).** 1m alone or 15m alone does **not** fire wait.
+
+1m Set 1 FAST (`i-2`), no level:
 
 ```
-fire_up = both CCI (cci > sma)   # no level
-fire_dn = both CCI (cci < sma)   # no level
+1m_up = both CCI (cci > sma)
+1m_dn = both CCI (cci < sma)
 ```
 
-**Clause 3 — Set 3 FAST 15m** (shift +2 = `i-30`)
+15m Set 3 FAST (`i-30`):
 
 ```
-fire_up = both CCI (cci > sma and cci > +50)
-fire_dn = both CCI (cci < sma and cci < −50)
+15m_up = both CCI (cci > sma and cci > +50)
+15m_dn = both CCI (cci < sma and cci < −50)
 ```
 
-Off per clause:
+```
+pair_up = 1m_up AND 15m_up
+pair_dn = 1m_dn AND 15m_dn
+```
+
+If 1m or 15m is missing / equal / one-fail, that pair is off.
+
+Off per chart:
 
 - missing / not finite series
 - equal line (`cci == sma`)

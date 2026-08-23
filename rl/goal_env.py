@@ -11,9 +11,8 @@ from rl.locks import (
     apply_lock9_wait,
     close_blocked_5m,
     close_blocked_5m_cci,
-    wait_blocked_1m_cci,
+    wait_blocked_1m_15m_pair,
     wait_blocked_5m_cci,
-    wait_blocked_15m_cci,
 )
 from rl.rewards import load_rewards
 from rl.specs import cost_dollars, lots_for_frac, pnl_dollars
@@ -344,7 +343,7 @@ class GoalPortfolioEnv:
         return False
 
     def _lock9_fires(self) -> bool:
-        """L9 wait: any 5m / 1m / 15m clause."""
+        """L9 wait: 5m clause or the 1m+15m AND pair."""
         i = self._bar()
         for symbol in self.symbols:
             book5 = self._book(symbol, 2)
@@ -356,15 +355,14 @@ class GoalPortfolioEnv:
             ):
                 return True
             book1 = self._book(symbol, 1)
-            if book1 is not None and wait_blocked_1m_cci(
+            book15 = self._book(symbol, 3)
+            if book1 is None or book15 is None:
+                continue
+            if wait_blocked_1m_15m_pair(
                 self._bar_val(book1, "fast_cci30", i),
                 self._bar_val(book1, "fast_cci30", i - 2),
                 self._bar_val(book1, "fast_cci100", i),
                 self._bar_val(book1, "fast_cci100", i - 2),
-            ):
-                return True
-            book15 = self._book(symbol, 3)
-            if book15 is not None and wait_blocked_15m_cci(
                 self._bar_val(book15, "fast_cci30", i),
                 self._bar_val(book15, "fast_cci30", i - 30),
                 self._bar_val(book15, "fast_cci100", i),

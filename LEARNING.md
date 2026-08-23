@@ -30,25 +30,31 @@ Exploration (entropy, ε, noise) is applied **after** the mask, never before. Sa
 
 Wait is legal unless LOCK 9 fires **and** `A_legal` without wait is non-empty. It is not always legal.
 
-L9 is one wait mask. Three FAST clauses, all SMA(1) shift +2. A = CCI(30). B = CCI(100). Both must pass on that clause.
+L9 is one wait mask. `L9_fire = 5m_clause OR pair_up OR pair_dn`.
+A = CCI(30). B = CCI(100). SMA(1) shift +2. Both must pass on that chart.
 
 ```
-# Set 2 FAST 5m (i-10)
+# Set 2 FAST 5m (i-10) — own clause
 fire_up = both CCI (cci > sma and cci > +100)
 fire_dn = both CCI (cci < sma and cci < −100)
+5m_clause = fire_up or fire_dn
 
-# Set 1 FAST 1m (i-2)
-fire_up = both CCI (cci > sma)   # no level
-fire_dn = both CCI (cci < sma)   # no level
-
+# 1m+15m pair (AND). 1m alone or 15m alone does not fire wait.
+# Set 1 FAST 1m (i-2), no level
+1m_up = both CCI (cci > sma)
+1m_dn = both CCI (cci < sma)
 # Set 3 FAST 15m (i-30)
-fire_up = both CCI (cci > sma and cci > +50)
-fire_dn = both CCI (cci < sma and cci < −50)
+15m_up = both CCI (cci > sma and cci > +50)
+15m_dn = both CCI (cci < sma and cci < −50)
+pair_up = 1m_up AND 15m_up
+pair_dn = 1m_dn AND 15m_dn
 ```
 
-If any clause fires: WAIT is illegal. L9 does not block buy, sell, or close. L9 does not invert.
+If it fires: WAIT is illegal. L9 does not block buy, sell, or close. L9 does not invert.
+Sides labeled “for buys” / “for sells” still only mask wait.
 
-Off per clause: missing / not finite; equal line; one CCI failing its pair.
+Off per chart: missing / not finite; equal line; one CCI failing its pair.
+If 1m or 15m is off, the pair is off.
 If applying L9 would empty `A_legal`, L9 is off and wait stays.
 
 **Unknown**

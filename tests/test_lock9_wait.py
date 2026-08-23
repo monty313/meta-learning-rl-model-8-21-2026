@@ -1,4 +1,4 @@
-"""LOCK 9: wait if any FAST clause fires (5m ±100, 1m no level, 15m ±50)."""
+"""LOCK 9: wait if 5m fires, or 1m AND 15m agree. 1m or 15m alone is off."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import numpy as np
 
 from rl.config import SETS, SIZE_FRACS
 from rl.goal_env import CLOSE_ALL, WAIT, GoalPortfolioEnv, Position
-from rl.locks import apply_lock9_wait, wait_blocked_1m_cci, wait_blocked_5m_cci, wait_blocked_15m_cci
+from rl.locks import apply_lock9_wait, wait_blocked_1m_15m_pair, wait_blocked_5m_cci
 
 
 class _Tick:
@@ -158,21 +158,59 @@ class Lock9MaskTests(unittest.TestCase):
         self.assertEqual(env.n_actions, 2 + 1 + 1 * len(SETS) * 2 * len(SIZE_FRACS))
 
 
-class Lock9OneMinuteClauseTests(unittest.TestCase):
-    def test_above_fires(self) -> None:
-        self.assertTrue(wait_blocked_1m_cci(10.0, 5.0, 8.0, 3.0))
+class Lock9PairTests(unittest.TestCase):
+    def test_both_above_fires(self) -> None:
+        self.assertTrue(
+            wait_blocked_1m_15m_pair(10.0, 5.0, 8.0, 3.0, 60.0, 40.0, 80.0, 55.0)
+        )
 
-    def test_below_fires(self) -> None:
-        self.assertTrue(wait_blocked_1m_cci(-10.0, -5.0, -8.0, -3.0))
+    def test_both_below_fires(self) -> None:
+        self.assertTrue(
+            wait_blocked_1m_15m_pair(-10.0, -5.0, -8.0, -3.0, -60.0, -40.0, -80.0, -55.0)
+        )
 
-    def test_one_fail_equal_missing_off(self) -> None:
-        self.assertFalse(wait_blocked_1m_cci(10.0, 5.0, 2.0, 3.0))
-        self.assertFalse(wait_blocked_1m_cci(10.0, 10.0, 8.0, 3.0))
-        self.assertFalse(wait_blocked_1m_cci(float("nan"), 5.0, 8.0, 3.0))
+    def test_1m_alone_off(self) -> None:
+        self.assertFalse(
+            wait_blocked_1m_15m_pair(10.0, 5.0, 8.0, 3.0, float("nan"), 40.0, 80.0, 55.0)
+        )
 
-    def test_below_wait_illegal_opens_and_close_legal(self) -> None:
+    def test_15m_alone_off(self) -> None:
+        self.assertFalse(
+            wait_blocked_1m_15m_pair(float("nan"), 5.0, 8.0, 3.0, 60.0, 40.0, 80.0, 55.0)
+        )
+
+    def test_mixed_sides_off(self) -> None:
+        self.assertFalse(
+            wait_blocked_1m_15m_pair(10.0, 5.0, 8.0, 3.0, -60.0, -40.0, -80.0, -55.0)
+        )
+
+    def test_one_fail_equal_off(self) -> None:
+        self.assertFalse(
+            wait_blocked_1m_15m_pair(10.0, 5.0, 2.0, 3.0, 60.0, 40.0, 80.0, 55.0)
+        )
+        self.assertFalse(
+            wait_blocked_1m_15m_pair(10.0, 10.0, 8.0, 3.0, 60.0, 40.0, 80.0, 55.0)
+        )
+        self.assertFalse(
+            wait_blocked_1m_15m_pair(10.0, 5.0, 8.0, 3.0, 60.0, 60.0, 80.0, 55.0)
+        )
+
+
+class Lock9PairMaskTests(unittest.TestCase):
+    def test_1m_only_above_does_not_mask_wait(self) -> None:
         env, i = _armed_env(hour=10)
-        _set_cci_shift(env.books["US30"][1], i, 2, -10.0, -5.0, -8.0, -3.0)
+        _set_cci_shift(env.books["US30"][1], i, 2, 10.0, 5.0, 8.0, 3.0)
+        self.assertTrue(bool(env.mask()[WAIT]))
+
+    def test_15m_only_above_does_not_mask_wait(self) -> None:
+        env, i = _armed_env(hour=10)
+        _set_cci_shift(env.books["US30"][3], i, 30, 60.0, 40.0, 80.0, 55.0)
+        self.assertTrue(bool(env.mask()[WAIT]))
+
+    def test_both_above_masks_wait_opens_and_close_legal(self) -> None:
+        env, i = _armed_env(hour=10)
+        _set_cci_shift(env.books["US30"][1], i, 2, 10.0, 5.0, 8.0, 3.0)
+        _set_cci_shift(env.books["US30"][3], i, 30, 60.0, 40.0, 80.0, 55.0)
         env.positions.append(Position("US30", 1, 1, 1.0, 100.0))
         env.books["US30"][2]["fast_close"][i] = 100.0
         env.books["US30"][2]["fast_close"][i - 10] = 100.0
@@ -182,60 +220,23 @@ class Lock9OneMinuteClauseTests(unittest.TestCase):
         self.assertTrue(bool(m[CLOSE_ALL]))
         self.assertTrue(bool(m[2]))
 
-    def test_one_fail_equal_missing_wait_legal(self) -> None:
+    def test_both_below_masks_wait(self) -> None:
         env, i = _armed_env(hour=10)
-        _set_cci_shift(env.books["US30"][1], i, 2, 10.0, 5.0, 2.0, 3.0)
-        self.assertTrue(bool(env.mask()[WAIT]))
-        _set_cci_shift(env.books["US30"][1], i, 2, 10.0, 10.0, 8.0, 3.0)
-        self.assertTrue(bool(env.mask()[WAIT]))
-        env.books["US30"][1]["fast_cci100"][i] = np.nan
-        self.assertTrue(bool(env.mask()[WAIT]))
-
-    def test_empty_a_legal_leaves_wait(self) -> None:
-        env, i = _armed_env(hour=3)
         _set_cci_shift(env.books["US30"][1], i, 2, -10.0, -5.0, -8.0, -3.0)
-        m = env.mask()
-        self.assertTrue(bool(m[WAIT]))
-        self.assertFalse(bool(np.any(m[1:])))
-
-
-class Lock9FifteenMinuteClauseTests(unittest.TestCase):
-    def test_above_and_50_fires(self) -> None:
-        self.assertTrue(wait_blocked_15m_cci(60.0, 40.0, 80.0, 55.0))
-
-    def test_below_and_m50_fires(self) -> None:
-        self.assertTrue(wait_blocked_15m_cci(-60.0, -40.0, -80.0, -55.0))
-
-    def test_one_fail_equal_missing_off(self) -> None:
-        self.assertFalse(wait_blocked_15m_cci(60.0, 40.0, 40.0, 20.0))
-        self.assertFalse(wait_blocked_15m_cci(60.0, 60.0, 80.0, 55.0))
-        self.assertFalse(wait_blocked_15m_cci(float("nan"), 40.0, 80.0, 55.0))
-        self.assertFalse(wait_blocked_15m_cci(40.0, 10.0, 30.0, 5.0))
-
-    def test_below_wait_illegal_opens_and_close_legal(self) -> None:
-        env, i = _armed_env(hour=10)
         _set_cci_shift(env.books["US30"][3], i, 30, -60.0, -40.0, -80.0, -55.0)
-        env.positions.append(Position("US30", 1, 1, 1.0, 100.0))
-        env.books["US30"][2]["fast_close"][i] = 100.0
-        env.books["US30"][2]["fast_close"][i - 10] = 100.0
         m = env.mask()
         self.assertFalse(bool(m[WAIT]))
         self.assertTrue(bool(np.any(m[env.open_start :])))
-        self.assertTrue(bool(m[CLOSE_ALL]))
-        self.assertTrue(bool(m[2]))
 
-    def test_one_fail_equal_missing_wait_legal(self) -> None:
+    def test_5m_still_fires_alone(self) -> None:
         env, i = _armed_env(hour=10)
-        _set_cci_shift(env.books["US30"][3], i, 30, 60.0, 40.0, 40.0, 20.0)
-        self.assertTrue(bool(env.mask()[WAIT]))
-        _set_cci_shift(env.books["US30"][3], i, 30, 60.0, 60.0, 80.0, 55.0)
-        self.assertTrue(bool(env.mask()[WAIT]))
-        env.books["US30"][3]["fast_cci100"][i] = np.nan
-        self.assertTrue(bool(env.mask()[WAIT]))
+        _set_cci(env.books["US30"][2], i, 120.0, 90.0, 150.0, 110.0)
+        self.assertFalse(bool(env.mask()[WAIT]))
 
     def test_empty_a_legal_leaves_wait(self) -> None:
         env, i = _armed_env(hour=3)
-        _set_cci_shift(env.books["US30"][3], i, 30, -60.0, -40.0, -80.0, -55.0)
+        _set_cci_shift(env.books["US30"][1], i, 2, 10.0, 5.0, 8.0, 3.0)
+        _set_cci_shift(env.books["US30"][3], i, 30, 60.0, 40.0, 80.0, 55.0)
         m = env.mask()
         self.assertTrue(bool(m[WAIT]))
         self.assertFalse(bool(np.any(m[1:])))
