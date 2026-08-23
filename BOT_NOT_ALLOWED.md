@@ -868,6 +868,124 @@ If CCI 10 or CCI 100 fails its check → no lock 8.
 
 ---
 
+## Indicators for LOCK 9 (Set 2 / Group B)
+
+On FAST only. FAST for Set 2 is **5m**.
+
+This is a **WAIT** lock.
+
+There are **two** indicators. Not four.
+
+```
+Indicator A     CCI 30     +  SMA applied to that CCI
+Indicator B     CCI 100    +  SMA applied to that CCI
+```
+
+On each CCI, the applied SMA is:
+
+- SMA period **1**
+- shift **+2**
+
+```
+A = CCI(30)   with   SMA(1) shift +2  on it
+B = CCI(100)  with   SMA(1) shift +2  on it
+```
+
+Shift +2 = the CCI from two 5m bars ago.
+
++100 and −100 are the wait-lock levels.
+
+"Above +100" for one CCI means:
+the CCI is **above its applied SMA**
+AND
+the CCI is **above +100**.
+
+"Below −100" for one CCI means:
+the CCI is **below its applied SMA**
+AND
+the CCI is **below −100**.
+
+Lock 9 needs this on **CCI 30 and CCI 100 at the same time**.
+If one fails, this lock is off.
+
+---
+
+## LOCK 9 — Set 2 FAST (5m): CCI 30 and 100 vs SMA(1)+2 and +100 / −100 (wait)
+
+**Status:** ON
+**Applies to:** Set 2 / Group B, FAST = 5m only
+**Action blocked:** WAIT (see 9A / 9B)
+**Other actions:** buy / sell / close stay as locks 1–8 say. L9 does not invent a buy or sell lock.
+**Other charts:** 30m and 1h are not in this lock
+
+This is one pair.
+WAIT is locked on both sides (same blocked action).
+9A is written first (as given).
+9B is the exact flip of the sides / signs.
+
+### 9A — WAIT locked (A and B both above +100)
+
+### Plain words
+
+On the 5m chart:
+if CCI 30 is above its SMA **and** above +100
+AND
+CCI 100 is above its SMA **and** above +100
+→ the bot must not wait.
+
+```
+   A  CCI30  > SMA  and  > +100
+   B  CCI100 > SMA  and  > +100
+                    WAIT LOCKED
+```
+
+### Check (do this in order)
+
+1. Are we on Set 2 FAST (5m)?
+2. Do both CCIs pass their pair (CCI > its SMA **and** CCI > +100 on 30 and on 100)?
+3. Would A_legal be empty if wait is removed?
+4. If 3 is YES → **L9 is off** (do not crash)
+5. If 1 and 2 are YES and 3 is NO → **WAIT is illegal**
+
+### 9B — WAIT locked (A and B both below −100)  = opposite sides of 9A, same blocked action (wait)
+
+### Plain words
+
+On the 5m chart:
+if CCI 30 is below its SMA **and** below −100
+AND
+CCI 100 is below its SMA **and** below −100
+→ the bot must not wait.
+
+```
+   A  CCI30  < SMA  and  < −100
+   B  CCI100 < SMA  and  < −100
+                    WAIT LOCKED
+```
+
+### Check (do this in order)
+
+1. Are we on Set 2 FAST (5m)?
+2. Do both CCIs pass their pair (CCI < its SMA **and** CCI < −100 on 30 and on 100)?
+3. Would A_legal be empty if wait is removed?
+4. If 3 is YES → **L9 is off** (do not crash)
+5. If 1 and 2 are YES and 3 is NO → **WAIT is illegal**
+
+### When this pair does NOT fire
+
+If CCI 30 or CCI 100 fails its pair of checks → no lock 9.
+Equal line → no lock 9.
+5m not ready / missing series → no lock 9.
+If applying this lock would make A_legal empty → no lock 9 (do not crash).
+
+### What the bot must do when locked
+
+- Do not wait (do not hold / sit) while L9 is on
+- Do not treat L9 as a buy or sell signal
+- Forced exits are not this lock
+
+---
+
 ## Not written yet (do not invent)
 
 - Size / time-of-day locks
