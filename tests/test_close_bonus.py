@@ -10,7 +10,6 @@ import pandas as pd
 
 from rl.agent import MaskedPolicy
 from rl.close_bonus import (
-    GOAL_CASH,
     MASTER_OFFSET_15M_PLUS2,
     MASTER_OFFSET_1H_PLUS2,
     MASTER_OFFSET_30M_PLUS2,
@@ -35,6 +34,9 @@ from rl.config import (
 )
 from rl.goal_env import CLOSE_ALL, OBS_BOOK, OBS_HEAD, OBS_SET_OLD, GoalPortfolioEnv, Position, obs_size_for
 from rl.indicators import add_indicators, shift_plus, wilder_rsi
+
+# 9fd6d53 climb scale (obs[2] diffs). Not the close-bonus money gate.
+_CLIMB_CASH = INITIAL_BALANCE * LADDER_GOAL_PCT
 
 
 def _over() -> tuple:
@@ -155,15 +157,18 @@ class GateTests(unittest.TestCase):
     def test_ten_pct_of_runtime_goal_not_baked_250(self) -> None:
         self.assertAlmostEqual(runtime_goal_cash({"daily_goal_pct": 0.03, "initial": INITIAL_BALANCE}), 300.0)
         self.assertAlmostEqual(runtime_goal_cash({"daily_goal_pct": 0.025, "initial": INITIAL_BALANCE}), 250.0)
-        self.assertAlmostEqual(runtime_goal_cash({}), GOAL_CASH)
+        self.assertIsNone(runtime_goal_cash({}))
+        self.assertIsNone(runtime_goal_cash({"daily_goal_pct": 0.03}))
+        self.assertIsNone(runtime_goal_cash({"initial": INITIAL_BALANCE}))
         self.assertFalse(pnl_meets_goal(25.0, 300.0))
         self.assertTrue(pnl_meets_goal(30.0, 300.0))
         self.assertTrue(pnl_meets_goal(25.0, 250.0))
+        self.assertFalse(pnl_meets_goal(25.0, None))
         self.assertEqual(CLOSE_BONUS_PNL_FRAC, 0.10)
 
     def test_loser_does_not_qualify(self) -> None:
-        self.assertFalse(pnl_meets_goal(-25.0))
-        self.assertFalse(pnl_meets_goal(0.0))
+        self.assertFalse(pnl_meets_goal(-25.0, 250.0))
+        self.assertFalse(pnl_meets_goal(0.0, 250.0))
 
     def test_cci_path_both_tfs_same_side(self) -> None:
         self.assertTrue(cci_path_fires(_over(), _over()))
@@ -198,7 +203,7 @@ class PayTests(unittest.TestCase):
     def test_qualifying_close_adds_cash_delta_again(self) -> None:
         policy = MaskedPolicy(8, hidden=4, n_actions=3)
         delta = 40.0
-        frac = delta / GOAL_CASH
+        frac = delta / _CLIMB_CASH
         blob = _blob([], 0.025, _legs(_over(), _over()))
         batch = [
             _step(5, 0.0),
@@ -238,11 +243,23 @@ class PayTests(unittest.TestCase):
             30.0,
         )
         self.assertEqual(extra_ok, 30.0)
-        baked_ok = extra_from_step(
+        day_025_ok = extra_from_step(
             _step(1, 0.0, close_bonus=_blob([], 0.025, _legs(_over(), _over()))),
             25.0,
         )
-        self.assertEqual(baked_ok, 25.0)
+        self.assertEqual(day_025_ok, 25.0)
+
+    def test_missing_snapshot_money_does_not_pay(self) -> None:
+        legs = _legs(_over(), _over())
+        missing = {
+            "pnls": [40.0],
+            "open_start": 3,
+            "legs": legs,
+        }
+        extra = extra_from_step(_step(1, 0.0, close_bonus=missing), 40.0)
+        self.assertEqual(extra, 0.0)
+        extra_empty = extra_from_step(_step(1, 0.0, close_bonus={"legs": legs}), 40.0)
+        self.assertEqual(extra_empty, 0.0)
 
     def test_wait_flatten_stay_zero_no_day_stamp(self) -> None:
         policy = MaskedPolicy(8, hidden=4, n_actions=3)
@@ -304,6 +321,7 @@ class BookSnapshotTests(unittest.TestCase):
         blob = info.get("close_bonus")
         self.assertIsNotNone(blob)
         self.assertAlmostEqual(blob["daily_goal_pct"], 0.03)
+        self.assertAlmostEqual(blob["initial"], INITIAL_BALANCE)
         self.assertTrue(cci_path_fires(blob["legs"]["cci_5m"], blob["legs"]["cci_30m"]))
         self.assertEqual(blob["legs"]["cci_5m"][1], 5.0)
         self.assertEqual(blob["legs"]["cci_30m"][1], 4.0)

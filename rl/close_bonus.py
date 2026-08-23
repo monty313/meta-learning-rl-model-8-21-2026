@@ -20,10 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from rl.config import CLOSE_BONUS_PNL_FRAC, INITIAL_BALANCE, LADDER_GOAL_PCT
-
-# Fallback only when the env snapshot omitted runtime money. Prefer daily_goal_pct * initial.
-GOAL_CASH = INITIAL_BALANCE * LADDER_GOAL_PCT
+from rl.config import CLOSE_BONUS_PNL_FRAC
 
 # 1-min master encoding: shift +2 * timeframe minutes.
 MASTER_OFFSET_5M_PLUS2 = 10
@@ -74,23 +71,28 @@ def close_bonus_path_fires(cci_5m: tuple, cci_30m: tuple, rsi_15m: tuple, rsi_1h
     return rsi_path_fires(rsi_15m, rsi_1h)
 
 
-def runtime_goal_cash(blob: dict[str, Any] | None) -> float:
+def runtime_goal_cash(blob: dict[str, Any] | None) -> float | None:
     """THAT DAY's runtime daily goal. Not a baked 2.5% / $250."""
     if not blob:
-        return GOAL_CASH
+        return None
     pct = blob.get("daily_goal_pct")
     initial = blob.get("initial")
     if pct is None or initial is None:
-        return GOAL_CASH
-    return float(pct) * float(initial)
+        return None
+    cash = float(pct) * float(initial)
+    if not np.isfinite(cash) or cash <= 0.0:
+        return None
+    return cash
 
 
 def pnl_meets_goal(
     pnl: float,
-    goal_cash: float = GOAL_CASH,
+    goal_cash: float | None,
     frac: float = CLOSE_BONUS_PNL_FRAC,
 ) -> bool:
     """Close cash Δ >= 10% of that day's runtime daily goal. Losers off."""
+    if goal_cash is None or not np.isfinite(goal_cash) or float(goal_cash) <= 0.0:
+        return False
     if not np.isfinite(pnl) or float(pnl) <= 0.0:
         return False
     return float(pnl) >= frac * float(goal_cash)
