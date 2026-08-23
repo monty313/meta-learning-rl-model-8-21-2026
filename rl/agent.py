@@ -74,9 +74,10 @@ class MaskedPolicy:
 
         CLOSE BONUS (pay, not a lock): Credit reads the gate from BOOK
         series at close (5m i-10, 30m i-60, 15m i-30, 1h i-120). Never
-        cci*_sma (+4). Never L7 i-5. Gate is cash Δ >= 0.10 * _GOAL_CASH
-        ($25 under the learn lock). Extra G_t is that close's cash Δ again.
-        No cameras. No grow_obs. +1000 stays out of G_t.
+        cci*_sma (+4). Never L7 i-5. Money gate is 10% of THAT DAY's
+        runtime daily goal (daily_goal_pct * initial), not baked $250.
+        Extra G_t is that close's cash Δ again. No cameras. No grow_obs.
+        +1000 stays out of G_t.
         """
         n = len(batch)
         cash = np.zeros(n, dtype=np.float64)

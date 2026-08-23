@@ -22,7 +22,7 @@ import numpy as np
 
 from rl.config import CLOSE_BONUS_PNL_FRAC, INITIAL_BALANCE, LADDER_GOAL_PCT
 
-# Same dollars as 9fd6d53. Learn lock is 2.5% of $10k → $250. Gate is 10% of that = $25.
+# Fallback only when the env snapshot omitted runtime money. Prefer daily_goal_pct * initial.
 GOAL_CASH = INITIAL_BALANCE * LADDER_GOAL_PCT
 
 # 1-min master encoding: shift +2 * timeframe minutes.
@@ -74,12 +74,23 @@ def close_bonus_path_fires(cci_5m: tuple, cci_30m: tuple, rsi_15m: tuple, rsi_1h
     return rsi_path_fires(rsi_15m, rsi_1h)
 
 
+def runtime_goal_cash(blob: dict[str, Any] | None) -> float:
+    """THAT DAY's runtime daily goal. Not a baked 2.5% / $250."""
+    if not blob:
+        return GOAL_CASH
+    pct = blob.get("daily_goal_pct")
+    initial = blob.get("initial")
+    if pct is None or initial is None:
+        return GOAL_CASH
+    return float(pct) * float(initial)
+
+
 def pnl_meets_goal(
     pnl: float,
     goal_cash: float = GOAL_CASH,
     frac: float = CLOSE_BONUS_PNL_FRAC,
 ) -> bool:
-    """Close cash Δ >= 10% of _GOAL_CASH ($25 under the learn lock). Losers off."""
+    """Close cash Δ >= 10% of that day's runtime daily goal. Losers off."""
     if not np.isfinite(pnl) or float(pnl) <= 0.0:
         return False
     return float(pnl) >= frac * float(goal_cash)
@@ -139,8 +150,8 @@ def books_path_fires(legs: dict[str, tuple] | None) -> bool:
 def extra_from_step(step: dict[str, Any], cash_delta: float = 0.0) -> float:
     """Extra G_t = that close's 9fd6d53 cash Δ again. Wait / flatten → 0.
 
-    Path is read from book series at i / i−offset. Never cci*_sma (+4).
-    Never L7 i−5. +1000 / day-hit / streak never enter.
+    Path is book series at i / i−offset. Never cci*_sma (+4). Never L7 i−5.
+    Money gate is 10% of runtime daily_goal_pct * initial. +1000 stays out.
     """
     blob = step.get("close_bonus")
     if not blob:
@@ -150,7 +161,7 @@ def extra_from_step(step: dict[str, Any], cash_delta: float = 0.0) -> float:
         return 0.0
     if not books_path_fires(blob.get("legs")):
         return 0.0
-    if pnl_meets_goal(cash_delta):
+    if pnl_meets_goal(cash_delta, runtime_goal_cash(blob)):
         return float(cash_delta)
     return 0.0
 

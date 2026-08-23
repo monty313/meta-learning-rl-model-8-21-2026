@@ -22,6 +22,7 @@ from rl.close_bonus import (
     pair_side,
     pnl_meets_goal,
     rsi_path_fires,
+    runtime_goal_cash,
 )
 from rl.config import (
     CLOSE_BONUS_PNL_FRAC,
@@ -151,12 +152,13 @@ class OffsetConventionTests(unittest.TestCase):
 
 
 class GateTests(unittest.TestCase):
-    def test_ten_pct_of_goal_cash_is_25_under_learn_lock(self) -> None:
-        self.assertAlmostEqual(GOAL_CASH, INITIAL_BALANCE * LADDER_GOAL_PCT)
-        self.assertAlmostEqual(0.10 * GOAL_CASH, 25.0)
-        self.assertFalse(pnl_meets_goal(24.99))
-        self.assertTrue(pnl_meets_goal(25.0))
-        self.assertTrue(pnl_meets_goal(40.0))
+    def test_ten_pct_of_runtime_goal_not_baked_250(self) -> None:
+        self.assertAlmostEqual(runtime_goal_cash({"daily_goal_pct": 0.03, "initial": INITIAL_BALANCE}), 300.0)
+        self.assertAlmostEqual(runtime_goal_cash({"daily_goal_pct": 0.025, "initial": INITIAL_BALANCE}), 250.0)
+        self.assertAlmostEqual(runtime_goal_cash({}), GOAL_CASH)
+        self.assertFalse(pnl_meets_goal(25.0, 300.0))
+        self.assertTrue(pnl_meets_goal(30.0, 300.0))
+        self.assertTrue(pnl_meets_goal(25.0, 250.0))
         self.assertEqual(CLOSE_BONUS_PNL_FRAC, 0.10)
 
     def test_loser_does_not_qualify(self) -> None:
@@ -225,17 +227,22 @@ class PayTests(unittest.TestCase):
         cash = policy.closed_trade_pnl(batch)
         self.assertAlmostEqual(cash[1], 0.0, places=5)
 
-    def test_below_ten_pct_goal_cash_does_not_pay(self) -> None:
+    def test_below_ten_pct_runtime_goal_does_not_pay(self) -> None:
         extra = extra_from_step(
-            _step(1, 0.0, close_bonus=_blob([], 0.025, _legs(_over(), _over()))),
-            24.99,
+            _step(1, 0.0, close_bonus=_blob([], 0.03, _legs(_over(), _over()))),
+            25.0,
         )
         self.assertEqual(extra, 0.0)
         extra_ok = extra_from_step(
+            _step(1, 0.0, close_bonus=_blob([], 0.03, _legs(_over(), _over()))),
+            30.0,
+        )
+        self.assertEqual(extra_ok, 30.0)
+        baked_ok = extra_from_step(
             _step(1, 0.0, close_bonus=_blob([], 0.025, _legs(_over(), _over()))),
             25.0,
         )
-        self.assertEqual(extra_ok, 25.0)
+        self.assertEqual(baked_ok, 25.0)
 
     def test_wait_flatten_stay_zero_no_day_stamp(self) -> None:
         policy = MaskedPolicy(8, hidden=4, n_actions=3)
@@ -300,6 +307,12 @@ class BookSnapshotTests(unittest.TestCase):
         self.assertTrue(cci_path_fires(blob["legs"]["cci_5m"], blob["legs"]["cci_30m"]))
         self.assertEqual(blob["legs"]["cci_5m"][1], 5.0)
         self.assertEqual(blob["legs"]["cci_30m"][1], 4.0)
+
+
+class NoLearningDocTests(unittest.TestCase):
+    def test_learning_md_not_in_this_pr(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        self.assertFalse((root / "LEARNING.md").exists())
 
 
 class NoCameraTests(unittest.TestCase):
