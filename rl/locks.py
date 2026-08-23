@@ -59,11 +59,13 @@ def wait_blocked_1m_cci(
     cci100: float,
     sma100: float,
 ) -> bool:
-    """Lock 10: 1m CCI 30 and 100 vs SMA(1)+2. No level. Above only."""
+    """L9 1m clause: CCI 30 and 100 vs SMA(1)+2. No level."""
     vals = (cci30, sma30, cci100, sma100)
     if not all(np.isfinite(v) for v in vals):
         return False
-    return bool((cci30 > sma30) and (cci100 > sma100))
+    fire_up = (cci30 > sma30) and (cci100 > sma100)
+    fire_dn = (cci30 < sma30) and (cci100 < sma100)
+    return bool(fire_up or fire_dn)
 
 
 def wait_blocked_15m_cci(
@@ -72,14 +74,17 @@ def wait_blocked_15m_cci(
     cci100: float,
     sma100: float,
 ) -> bool:
-    """Lock 11: 15m CCI 30 and 100 vs SMA(1)+2 and +50. Above only."""
+    """L9 15m clause: CCI 30 and 100 vs SMA(1)+2 and ±50."""
     vals = (cci30, sma30, cci100, sma100)
     if not all(np.isfinite(v) for v in vals):
         return False
-    return bool(
-        _one_sell(cci30, sma30, LOCK3_SELL_LEVEL)
-        and _one_sell(cci100, sma100, LOCK3_SELL_LEVEL)
+    fire_up = _one_sell(cci30, sma30, LOCK3_SELL_LEVEL) and _one_sell(
+        cci100, sma100, LOCK3_SELL_LEVEL
     )
+    fire_dn = _one_buy(cci30, sma30, LOCK3_BUY_LEVEL) and _one_buy(
+        cci100, sma100, LOCK3_BUY_LEVEL
+    )
+    return bool(fire_up or fire_dn)
 
 
 def close_blocked_5m(side: int, now: float, ago2: float) -> bool:

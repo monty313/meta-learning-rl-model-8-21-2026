@@ -26,44 +26,30 @@ Exploration (entropy, ε, noise) is applied **after** the mask, never before. Sa
 - L7: CCI 30 and 100 both > their SMA(1)+1 and > +50 → close-buy illegal; the flip vs −50 → close-sell illegal.
 - Equal lines or one CCI failing its pair → that lock is **off**, not inverted.
 
-**Wait (L9, L10, L11 as written)**
+**Wait (L9 as written)**
 
-Wait is legal unless L9 or L10 or L11 fires **and** some other action remains in `A_legal`. It is not always legal.
+Wait is legal unless LOCK 9 fires **and** `A_legal` without wait is non-empty. It is not always legal.
 
-L9 — Set 2 FAST 5m only. A = CCI(30) SMA(1)+2. B = CCI(100) SMA(1)+2.
-
-```
-one_above(cci, sma) = (cci > sma) and (cci > +100)
-one_below(cci, sma) = (cci < sma) and (cci < −100)
-fire_up = one_above(A) and one_above(B)
-fire_dn = one_below(A) and one_below(B)
-L9_fire = fire_up or fire_dn
-```
-
-L10 — Set 1 FAST 1m only. A = CCI(30) SMA(1)+2. B = CCI(100) SMA(1)+2.
-No level. Above only. No downside flip.
+L9 is one wait mask. Three FAST clauses, all SMA(1) shift +2. A = CCI(30). B = CCI(100). Both must pass on that clause.
 
 ```
-one_above(cci, sma) = (cci > sma)
-fire = one_above(A) and one_above(B)
+# Set 2 FAST 5m (i-10)
+fire_up = both CCI (cci > sma and cci > +100)
+fire_dn = both CCI (cci < sma and cci < −100)
+
+# Set 1 FAST 1m (i-2)
+fire_up = both CCI (cci > sma)   # no level
+fire_dn = both CCI (cci < sma)   # no level
+
+# Set 3 FAST 15m (i-30)
+fire_up = both CCI (cci > sma and cci > +50)
+fire_dn = both CCI (cci < sma and cci < −50)
 ```
 
-L11 — Set 3 FAST 15m only. A = CCI(30) SMA(1)+2. B = CCI(100) SMA(1)+2.
-Above only vs SMA and +50. No downside flip.
+If any clause fires: WAIT is illegal. L9 does not block buy, sell, or close. L9 does not invert.
 
-```
-one_above(cci, sma) = (cci > sma) and (cci > +50)
-fire = one_above(A) and one_above(B)
-```
-
-When any of them fires: WAIT is illegal. They do not block buy, sell, or close. They do not invert into a buy or sell signal.
-
-Off (not a fire) for each:
-
-- missing / not finite series
-- equal line (`cci == sma`)
-- one CCI failing its pair
-- if applying the wait-mask would make `A_legal` empty → that lock is off (do not crash). If the set without wait is empty, leave wait legal.
+Off per clause: missing / not finite; equal line; one CCI failing its pair.
+If applying L9 would empty `A_legal`, L9 is off and wait stays.
 
 **Unknown**
 
@@ -73,14 +59,14 @@ Off (not a fire) for each:
 
 **Forced exits are not locks**
 
-EOD, daily goal, daily risk, lock flatten, 10% trade-risk cut still execute. They are not a reason to drop L6/L7/L9/L10/L11. They are not exploration.
+EOD, daily goal, daily risk, lock flatten, 10% trade-risk cut still execute. They are not a reason to drop L6/L7/L9. They are not exploration.
 
 ---
 
 ## What the learner may explore
 
-- **Wait** is legal except when L9 or L10 or L11 fires and some other action remains in `A_legal`.
-- **Legal opens:** buy only when no buy-lock hits; sell only when no sell-lock hits. If both sides are legal, the policy may choose. If neither is, and no wait-lock is on, wait.
+- **Wait** is legal except when L9 fires and some other action remains in `A_legal`.
+- **Legal opens:** buy only when no buy-lock hits; sell only when no sell-lock hits. If both sides are legal, the policy may choose. If neither is, and L9 is off, wait.
 - **Legal closes:** learned close of a long only when L6/L7 do not block close-buy; learned close of a short only when they do not block close-sell.
 
 ---
