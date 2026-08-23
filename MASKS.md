@@ -101,3 +101,29 @@ Both CCIs must pass. If one fails, this lock is off.
 
 - CCI 10 > 0 **and** CCI 100 > 0 → **no sell**
 - CCI 10 < 0 **and** CCI 100 < 0 → **no buy**
+
+---
+
+## LOCK 9 — 5m CCI 30 and 100 vs SMA(1)+2 and +100 / −100 (wait)
+
+Set 2 FAST 5m only. Same CCI pair as lock 7. Applied SMA = SMA(1) shift +2 (the CCI from two 5m bars ago).
+Same idiom as lock 7: one side passes only if CCI vs its SMA **and** CCI vs the level.
+
+```
+A = CCI(30)  with  SMA(1) shift +2
+B = CCI(100) with  SMA(1) shift +2
+one_above(cci, sma) = (cci > sma) and (cci > +100)
+one_below(cci, sma) = (cci < sma) and (cci < −100)
+fire_up = one_above(A) and one_above(B)
+fire_dn = one_below(A) and one_below(B)
+L9_fire = fire_up or fire_dn
+```
+
+Both CCIs must pass. If one fails, this lock is off.
+
+- fire_up → **no wait**
+- fire_dn → **no wait**
+
+Off (not a fire): missing / not finite; equal line (`cci == sma`); one CCI failing its pair; if applying L9 would make `A_legal` empty → L9 is off.
+
+When it fires: WAIT is illegal. L9 does not block buy, sell, or close. L9 does not invert into a buy or sell signal.
