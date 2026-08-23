@@ -868,10 +868,9 @@ If CCI 10 or CCI 100 fails its check → no lock 8.
 
 ---
 
-## Indicators for LOCK 9 (wait — three FAST charts)
+## Indicators for LOCK 9 (wait — 5m OR (1m AND 15m) pair)
 
-This is **one wait mask**. Three FAST charts. Six clauses.
-Not a sell lock. Does not block buy, sell, or close. Does not invert.
+This is **one wait mask**. Not a buy lock. Not a sell lock. Does not invert.
 
 Same pair on each FAST chart:
 
@@ -880,115 +879,108 @@ A = CCI(30)   with   SMA(1) shift +2
 B = CCI(100)  with   SMA(1) shift +2
 ```
 
+5m is its own clause. It is not ANDed into the 1m+15m pair.
+
 ```
 Set 2 FAST 5m
 fire_up = both (cci > sma and cci > +100)
 fire_dn = both (cci < sma and cci < −100)
-
-Set 1 FAST 1m   (no level)
-fire_up = both (cci > sma)
-fire_dn = both (cci < sma)
-
-Set 3 FAST 15m
-fire_up = both (cci > sma and cci > +50)
-fire_dn = both (cci < sma and cci < −50)
-
-L9_fire = any of the six
+5m_clause = fire_up or fire_dn
 ```
 
-Off per clause: missing / not finite; equal line (`cci == sma`); one CCI failing its pair.
-Wait is illegal if any clause fires and `A_legal` without wait is non-empty.
+1m and 15m work together (AND across charts). Both CCIs must pass on that chart.
+
+```
+1m  Set 1 FAST   one_above = (cci > sma)                 one_below = (cci < sma)                 no level
+15m Set 3 FAST   one_above = (cci > sma and cci > +50)   one_below = (cci < sma and cci < −50)
+pair_up  (“for buys”)  = 1m both above AND 15m both above
+pair_dn  (“for sells”) = 1m both below AND 15m both below
+```
+
+The buy/sell labels name the side of the pair. Both sides still mask **wait** only.
+
+```
+L9_fire = 5m_clause OR pair_up OR pair_dn
+```
+
+Off per chart: missing / not finite; equal line (`cci == sma`); one CCI failing its pair.
+If 1m or 15m is off, that pair is off. 5m off does not kill the pair. Pair off does not kill 5m.
 If applying would empty `A_legal` → off, wait stays.
 
 ---
 
-## LOCK 9 — Wait illegal if any FAST clause fires
+## LOCK 9 — Wait illegal if 5m fires or the 1m+15m pair fires
 
 **Status:** ON
-**Applies to:** Set 1 FAST 1m, Set 2 FAST 5m, Set 3 FAST 15m
+**Applies to:** Set 2 FAST 5m as its own clause; Set 1 FAST 1m AND Set 3 FAST 15m as one pair
 **Action blocked:** WAIT
-**Other actions:** buy, sell, and close stay open. This lock does not invert. Not a sell lock.
-
-One lock. Both sides on each of the three FAST charts.
+**Other actions:** buy, sell, and close stay open. This lock does not invert. Not a buy lock. Not a sell lock.
 
 ### Plain words
 
-If any of the six clauses fires
+If the 5m clause fires
+OR the 1m+15m pair fires on either side
 AND
 `A_legal` without wait is non-empty
 → the bot must not wait.
 
-### Set 2 FAST 5m — both above +100
+### 5m clause — Set 2 FAST (own clause)
 
 ```
-   A  CCI30  > SMA  and  > +100
-   B  CCI100 > SMA  and  > +100
+   fire_up   A and B   > SMA  and  > +100
+   fire_dn   A and B   < SMA  and  < −100
+   5m_clause = fire_up or fire_dn
                     WAIT LOCKED
 ```
 
-### Set 2 FAST 5m — both below −100
+5m is not ANDed into the pair. Pair off does not kill 5m.
+
+### pair_up — 1m AND 15m both above  (“for buys”, wait only)
 
 ```
-   A  CCI30  < SMA  and  < −100
-   B  CCI100 < SMA  and  < −100
+   1m   A and B   > SMA
+   15m  A and B   > SMA  and  > +50
                     WAIT LOCKED
 ```
 
-### Set 1 FAST 1m — both above SMA (no level)
+1m alone is not enough. 15m alone is not enough.
+
+### pair_dn — 1m AND 15m both below  (“for sells”, wait only)
 
 ```
-   A  CCI30  > SMA
-   B  CCI100 > SMA
+   1m   A and B   < SMA
+   15m  A and B   < SMA  and  < −50
                     WAIT LOCKED
 ```
 
-### Set 1 FAST 1m — both below SMA (no level)
-
-```
-   A  CCI30  < SMA
-   B  CCI100 < SMA
-                    WAIT LOCKED
-```
-
-### Set 3 FAST 15m — both above +50
-
-```
-   A  CCI30  > SMA  and  > +50
-   B  CCI100 > SMA  and  > +50
-                    WAIT LOCKED
-```
-
-### Set 3 FAST 15m — both below −50
-
-```
-   A  CCI30  < SMA  and  < −50
-   B  CCI100 < SMA  and  < −50
-                    WAIT LOCKED
-```
+1m alone is not enough. 15m alone is not enough.
 
 ### Check (do this in order)
 
-1. For each FAST chart, are A and B finite (not missing)? If not, that clause is off.
-2. Set 2 5m: both (cci > sma and cci > +100), or both (cci < sma and cci < −100)?
-3. Set 1 1m: both (cci > sma), or both (cci < sma)? No level.
-4. Set 3 15m: both (cci > sma and cci > +50), or both (cci < sma and cci < −50)?
-5. Did any clause fire?
-6. Is `A_legal` without wait non-empty? If empty → this lock is off, wait stays.
-7. If 5 is YES and 6 is YES → **WAIT is illegal**
+1. 5m: finite? both (cci > sma and cci > +100), or both (cci < sma and cci < −100)? → 5m_clause
+2. 1m: finite? both (cci > sma), or both (cci < sma)? No level. If 1m is off, the pair is off.
+3. 15m: finite? both (cci > sma and cci > +50), or both (cci < sma and cci < −50)? If 15m is off, the pair is off.
+4. pair_up = 1m both above AND 15m both above?
+5. pair_dn = 1m both below AND 15m both below?
+6. L9_fire = 5m_clause OR pair_up OR pair_dn?
+7. Would masking wait empty `A_legal`? If yes → this lock is off, wait stays.
+8. If 6 is YES and 7 is no → **WAIT is illegal**
 
 ### When it does NOT fire
 
-If a series is missing or not finite → that clause is off.
-If a CCI equals its SMA → that clause is off.
-If one CCI fails its pair → that clause is off.
-If no clause fires → no lock 9.
+If a series is missing or not finite → that chart is off.
+If a CCI equals its SMA → that chart is off.
+If one CCI fails its pair → that chart is off.
+If 1m or 15m is off → that pair is off (5m can still fire).
+If 5m is off → the pair can still fire.
+If neither 5m_clause nor pair_up nor pair_dn fires → no lock 9.
 If applying this lock would empty `A_legal` → off, wait stays.
 
 ### What the bot must do when locked
 
 - Do not wait
-- Do not treat this as a buy signal
-- Do not treat this as a sell signal
+- Do not treat pair_up as a buy lock
+- Do not treat pair_dn as a sell lock
 - This lock does not block buy, sell, or close
 - This lock does not invert
 
