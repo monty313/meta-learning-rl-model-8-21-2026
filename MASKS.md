@@ -112,13 +112,15 @@ If applying L9 would empty `A_legal`, L9 is off and wait stays.
 L9 does not block buy, sell, or close. L9 does not invert.
 Mark labeled sides “for buys” / “for sells”; both still only mask wait.
 
-A = CCI(30). B = CCI(100). Both must pass on that chart. One fail = that chart is off.
+Every CCI in this lock is vs **its applied SMA(1) shift +2**. Both CCI 30 and CCI 100 must pass on that chart. One fail = that chart is off.
 
-**5m — Set 2 FAST** (SMA(1) shift +2 = `i-10`). Own clause.
+**5m — Set 2 FAST** (`i-10`). Own clause.
 
 ```
-fire_up = both CCI (cci > sma and cci > +100)
-fire_dn = both CCI (cci < sma and cci < −100)
+fire_up = CCI 30 > its applied SMA(1) shift +2 and CCI 30 > +100
+          and CCI 100 > its applied SMA(1) shift +2 and CCI 100 > +100
+fire_dn = CCI 30 < its applied SMA(1) shift +2 and CCI 30 < −100
+          and CCI 100 < its applied SMA(1) shift +2 and CCI 100 < −100
 5m_clause = fire_up or fire_dn
 ```
 
@@ -127,15 +129,19 @@ fire_dn = both CCI (cci < sma and cci < −100)
 1m Set 1 FAST (`i-2`), no level:
 
 ```
-1m_up = both CCI (cci > sma)
-1m_dn = both CCI (cci < sma)
+1m_up = CCI 30 > its applied SMA(1) shift +2
+        and CCI 100 > its applied SMA(1) shift +2
+1m_dn = CCI 30 < its applied SMA(1) shift +2
+        and CCI 100 < its applied SMA(1) shift +2
 ```
 
 15m Set 3 FAST (`i-30`):
 
 ```
-15m_up = both CCI (cci > sma and cci > +50)
-15m_dn = both CCI (cci < sma and cci < −50)
+15m_up = CCI 30 > its applied SMA(1) shift +2 and CCI 30 > +50
+         and CCI 100 > its applied SMA(1) shift +2 and CCI 100 > +50
+15m_dn = CCI 30 < its applied SMA(1) shift +2 and CCI 30 < −50
+         and CCI 100 < its applied SMA(1) shift +2 and CCI 100 < −50
 ```
 
 ```
@@ -148,5 +154,5 @@ If 1m or 15m is missing / equal / one-fail, that pair is off.
 Off per chart:
 
 - missing / not finite series
-- equal line (`cci == sma`)
+- equal line (CCI == its applied SMA(1) shift +2)
 - one CCI failing its pair

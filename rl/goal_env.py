@@ -343,7 +343,7 @@ class GoalPortfolioEnv:
         return False
 
     def _lock9_fires(self) -> bool:
-        """L9 wait: 5m clause or the 1m+15m AND pair."""
+        """L9 wait: 5m clause or 1m+15m AND pair. Each CCI vs its applied SMA(1) shift +2."""
         i = self._bar()
         for symbol in self.symbols:
             book5 = self._book(symbol, 2)

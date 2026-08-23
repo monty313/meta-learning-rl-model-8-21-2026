@@ -21,12 +21,12 @@ def _one_buy(cci: float, sma: float, level: float) -> bool:
 
 
 def one_above(cci: float, sma: float) -> bool:
-    """L9: CCI vs its SMA(1)+2 and vs +100."""
+    """L9: that CCI vs its applied SMA(1) shift +2 and vs +100."""
     return _one_sell(cci, sma, LOCK9_UP_LEVEL)
 
 
 def one_below(cci: float, sma: float) -> bool:
-    """L9: CCI vs its SMA(1)+2 and vs −100."""
+    """L9: that CCI vs its applied SMA(1) shift +2 and vs −100."""
     return _one_buy(cci, sma, LOCK9_DN_LEVEL)
 
 
@@ -36,7 +36,7 @@ def wait_blocked_5m_cci(
     cci100: float,
     sma100: float,
 ) -> bool:
-    """Lock 9: 5m CCI 30 and 100 vs SMA(1)+2 and ±100. True = cannot wait."""
+    """L9 5m: CCI 30 and CCI 100 vs each's applied SMA(1) shift +2 and ±100."""
     vals = (cci30, sma30, cci100, sma100)
     if not all(np.isfinite(v) for v in vals):
         return False
@@ -63,7 +63,7 @@ def l9_1m_sides(
     cci100: float,
     sma100: float,
 ) -> tuple[bool, bool]:
-    """L9 1m half of the pair: (up, dn). No level. Off → (False, False)."""
+    """L9 1m: CCI 30 and CCI 100 vs each's applied SMA(1) shift +2. No level."""
     if not _l9_finite(cci30, sma30, cci100, sma100):
         return False, False
     up = bool((cci30 > sma30) and (cci100 > sma100))
@@ -77,7 +77,7 @@ def l9_15m_sides(
     cci100: float,
     sma100: float,
 ) -> tuple[bool, bool]:
-    """L9 15m half of the pair: (up, dn) vs ±50. Off → (False, False)."""
+    """L9 15m: CCI 30 and CCI 100 vs each's applied SMA(1) shift +2 and ±50."""
     if not _l9_finite(cci30, sma30, cci100, sma100):
         return False, False
     up = bool(
@@ -100,7 +100,7 @@ def wait_blocked_1m_15m_pair(
     c15_100: float,
     s15_100: float,
 ) -> bool:
-    """L9 1m+15m AND pair. 1m alone or 15m alone is off."""
+    """L9 1m+15m AND pair. Each CCI vs its applied SMA(1) shift +2. Alone is off."""
     up1, dn1 = l9_1m_sides(c1_30, s1_30, c1_100, s1_100)
     up15, dn15 = l9_15m_sides(c15_30, s15_30, c15_100, s15_100)
     return bool((up1 and up15) or (dn1 and dn15))
