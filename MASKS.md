@@ -14,6 +14,8 @@ Sets:
 
 Applied SMA on a CCI or high/low = SMA(1) shift +4 (the value from 4 bars ago).
 
+1m +2 = i-2. 5m +2 = i-10. 15m +2 = i-30.
+
 ---
 
 ## LOCK 1 — Set 1 FAST (1m) Bollinger mids
@@ -101,3 +103,34 @@ Both CCIs must pass. If one fails, this lock is off.
 
 - CCI 10 > 0 **and** CCI 100 > 0 → **no sell**
 - CCI 10 < 0 **and** CCI 100 < 0 → **no buy**
+
+---
+
+## LOCK 9 — wait on Set 1 / 2 / 3 FAST (CCI 30 and 100 vs SMA(1)+2)
+
+One wait mask. Three FAST charts. Six clauses.
+Wait is illegal if any clause fires and `A_legal` without wait is non-empty.
+Does not block buy, sell, or close. Does not invert. Not a sell lock.
+
+On each FAST chart: A = CCI(30) with SMA(1) shift +2. B = CCI(100) with SMA(1) shift +2.
+
+```
+Set 2 FAST 5m
+fire_up = both (cci > sma and cci > +100)
+fire_dn = both (cci < sma and cci < −100)
+
+Set 1 FAST 1m   (no level)
+fire_up = both (cci > sma)
+fire_dn = both (cci < sma)
+
+Set 3 FAST 15m
+fire_up = both (cci > sma and cci > +50)
+fire_dn = both (cci < sma and cci < −50)
+
+L9_fire = any of the six
+```
+
+Off per clause: missing / not finite; equal line (`cci == sma`); one CCI failing its pair.
+If applying this lock would empty `A_legal` → off, wait stays.
+
+- any fire → **no wait**
