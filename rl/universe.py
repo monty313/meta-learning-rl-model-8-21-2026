@@ -24,6 +24,10 @@ _IND_COLS = (
     "low_sma",
     "bb20_mid",
     "bb200_mid",
+    "rsi4",
+    "rsi14",
+    "rsi4_sma2",
+    "rsi14_sma2",
 )
 KEEP = [f"{layer}_{col}" for layer in _LAYERS for col in _IND_COLS]
 

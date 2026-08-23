@@ -407,7 +407,15 @@ def rollout_day(
         if live and (done or bar % 8 == 0):
             write_live(info, epoch, extra=getattr(env, "hud", None))
         batch.append(
-            {"obs": obs, "mask": mask, "action": action, "reward": reward, "value": value, "logp": logp}
+            {
+                "obs": obs,
+                "mask": mask,
+                "action": action,
+                "reward": reward,
+                "value": value,
+                "logp": logp,
+                "close_bonus": info.get("close_bonus"),
+            }
         )
         obs, mask = nxt, env.mask()
         bar += 1

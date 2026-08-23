@@ -5,7 +5,18 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from rl.config import BB_DEV, BB_FAST, BB_SLOW, CCI_FAST, CCI_MID, CCI_SLOW, SMA_SHIFT
+from rl.config import (
+    BB_DEV,
+    BB_FAST,
+    BB_SLOW,
+    CCI_FAST,
+    CCI_MID,
+    CCI_SLOW,
+    CLOSE_BONUS_SMA_SHIFT,
+    RSI_FAST,
+    RSI_SLOW,
+    SMA_SHIFT,
+)
 
 
 def sma(series: pd.Series, period: int) -> pd.Series:
@@ -40,6 +51,41 @@ def cci(high: pd.Series, low: pd.Series, close: pd.Series, period: int) -> pd.Se
     return (tp - mid) / (0.015 * mad.replace(0, np.nan))
 
 
+def wilder_rsi(close: pd.Series, period: int) -> pd.Series:
+    """Wilder RSI. First average is the SMA of the first `period` changes."""
+    delta = close.diff().to_numpy(dtype=np.float64)
+    n = len(delta)
+    avg_gain = np.full(n, np.nan, dtype=np.float64)
+    avg_loss = np.full(n, np.nan, dtype=np.float64)
+    if n <= period:
+        return pd.Series(np.full(n, np.nan, dtype=np.float64), index=close.index)
+    gain = np.where(np.isfinite(delta), np.maximum(delta, 0.0), np.nan)
+    loss = np.where(np.isfinite(delta), np.maximum(-delta, 0.0), np.nan)
+    seed_g = gain[1 : period + 1]
+    seed_l = loss[1 : period + 1]
+    if not (np.all(np.isfinite(seed_g)) and np.all(np.isfinite(seed_l))):
+        return pd.Series(np.full(n, np.nan, dtype=np.float64), index=close.index)
+    avg_gain[period] = float(np.mean(seed_g))
+    avg_loss[period] = float(np.mean(seed_l))
+    for i in range(period + 1, n):
+        if not (np.isfinite(gain[i]) and np.isfinite(loss[i])):
+            break
+        avg_gain[i] = (avg_gain[i - 1] * (period - 1) + gain[i]) / period
+        avg_loss[i] = (avg_loss[i - 1] * (period - 1) + loss[i]) / period
+    rsi = np.full(n, np.nan, dtype=np.float64)
+    for i in range(period, n):
+        g, lo = avg_gain[i], avg_loss[i]
+        if not (np.isfinite(g) and np.isfinite(lo)):
+            continue
+        if lo == 0.0 and g == 0.0:
+            rsi[i] = 50.0
+        elif lo == 0.0:
+            rsi[i] = 100.0
+        else:
+            rsi[i] = 100.0 - 100.0 / (1.0 + g / lo)
+    return pd.Series(rsi, index=close.index)
+
+
 def shift_plus(series: pd.Series, bars: int = SMA_SHIFT) -> pd.Series:
     """TradingView shift +N: the line is delayed N bars (causal)."""
     return series.shift(bars)
@@ -55,6 +101,11 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     out["cci100_sma"] = shift_plus(out["cci100"])
     out["high_sma"] = shift_plus(out["high"])
     out["low_sma"] = shift_plus(out["low"])
+    # Close-bonus RSI legs. Applied SMA(1) shift +2 on these series only.
+    out["rsi4"] = wilder_rsi(out["close"], RSI_FAST)
+    out["rsi14"] = wilder_rsi(out["close"], RSI_SLOW)
+    out["rsi4_sma2"] = shift_plus(out["rsi4"], CLOSE_BONUS_SMA_SHIFT)
+    out["rsi14_sma2"] = shift_plus(out["rsi14"], CLOSE_BONUS_SMA_SHIFT)
     return out
 
 

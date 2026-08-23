@@ -22,6 +22,8 @@ CORE = [
     "low_sma",
 ]
 FAST_ONLY = ["bb20_mid", "bb200_mid"]
+# Packed after lock dropna so RSI NaNs do not shrink L1–L8 ready bars.
+RSI_COLS = ["rsi4", "rsi14", "rsi4_sma2", "rsi14_sma2"]
 
 
 def find_csv_files(data_dir: Path) -> list[Path]:
@@ -124,6 +126,9 @@ def build_set_frame(m1: pd.DataFrame, set_id: int) -> pd.DataFrame:
     pack = pack.loc[ready].dropna()
     if pack.empty:
         raise ValueError(f"Set {set_id} has no ready rows. Need more history.")
+    for layer, src in (("fast", fast), ("mid", mid), ("slow", slow)):
+        for col in RSI_COLS:
+            pack[f"{layer}_{col}"] = src[col].reindex(pack.index)
     return pack
 
 

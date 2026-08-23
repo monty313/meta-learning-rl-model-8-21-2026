@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from rl.close_bonus import extra_from_step
 from rl.config import HOLD, INITIAL_BALANCE, LADDER_GOAL_PCT
 
 # _obs header is sin, cos, goal_frac, ... (Eyes cameras append after this).
@@ -70,16 +71,24 @@ class MaskedPolicy:
         recover that cash without extras. EOD flatten is mark-to-market
         neutral, so the last bar (no next obs) is 0 — the open already
         holds the trade's marked PnL via WAIT collapse in assign_trade_credit.
+
+        CLOSE BONUS (pay, not a lock): Credit reads the gate from the BOOKS
+        at close (same offsets as L9). A qualifying chosen close adds that
+        close's cash Δ again. No cameras. No grow_obs. +1000 / day-hit /
+        streak / 70% stay out of G_t. Wait / flatten stay 0. No day stamp.
         """
         n = len(batch)
         cash = np.zeros(n, dtype=np.float64)
-        if n < 2:
-            return cash
-        prev = float(batch[0]["obs"][_GOAL_FRAC_OBS])
-        for t in range(n - 1):
-            nxt = float(batch[t + 1]["obs"][_GOAL_FRAC_OBS])
-            cash[t] = (nxt - prev) * _GOAL_CASH
-            prev = nxt
+        if n >= 2:
+            prev = float(batch[0]["obs"][_GOAL_FRAC_OBS])
+            for t in range(n - 1):
+                nxt = float(batch[t + 1]["obs"][_GOAL_FRAC_OBS])
+                cash[t] = (nxt - prev) * _GOAL_CASH
+                prev = nxt
+        for t, step in enumerate(batch):
+            extra = extra_from_step(step, cash[t])
+            if extra:
+                cash[t] += extra
         return cash
 
     def assign_trade_credit(self, batch: list[dict], gamma: float = 0.99) -> np.ndarray:
@@ -89,8 +98,9 @@ class MaskedPolicy:
         adjusted marked cash — not batch reward. WAIT is intra-option: each
         wait stretch is summed onto the preceding open/close, undiscounted.
         γ hops only across those decisions. +1000 / streak / clamp / slaps
-        stay on the env day score and never enter G_t. Wait/flatten steps
-        get return 0 so they do not keep a stamp.
+        stay on the env day score and never enter G_t. A qualifying close
+        bonus is already inside closed_trade_pnl (that close's cash again).
+        Wait/flatten steps get return 0 so they do not keep a stamp.
         """
         n = len(batch)
         rets = np.zeros(n, dtype=np.float64)

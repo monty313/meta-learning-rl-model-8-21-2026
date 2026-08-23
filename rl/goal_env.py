@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from rl.close_bonus import legs_from_books
 from rl.config import INITIAL_BALANCE, LONDON_HOURS, MAX_POSITIONS, NY_HOURS, SETS, SIZE_FRACS
 from rl.locks import close_blocked_5m, close_blocked_5m_cci
 from rl.rewards import load_rewards
@@ -136,6 +137,7 @@ class GoalPortfolioEnv:
         self.t_end = 0
         self.prev_goal_frac = 0.0
         self._step_bonus = 0.0
+        self._step_closed_pnls: list[float] = []
 
     def lock_money(self, goal_pct: float, risk_pct: float) -> None:
         """Trainer owns the lines. Sliders cannot move them."""
@@ -642,6 +644,7 @@ class GoalPortfolioEnv:
         extra = 0.0
         if chosen:
             extra += self._close_5m_penalty(pos)
+            self._step_closed_pnls.append(float(pnl))
         self.closed += 1
         self.day.closed_trades.append(
             {
@@ -736,6 +739,21 @@ class GoalPortfolioEnv:
             extra += self._close_one(pos, px, chosen=chosen)
         self.positions = stay
         return extra
+
+    def _close_bonus_snapshot(self) -> dict:
+        """Legs at the close bar (before t advances). Pay happens in agent.py."""
+        symbol = self.symbols[0]
+        return {
+            "pnls": list(self._step_closed_pnls),
+            "daily_goal_pct": float(self._money_pcts()[0]),
+            "initial": float(self.initial),
+            "open_start": int(self.open_start),
+            "legs": legs_from_books(
+                {symbol: {2: self._book(symbol, 2) or {}, 3: self._book(symbol, 3) or {}}},
+                self._bar(),
+                symbol,
+            ),
+        }
 
     def _cut_trade_risk(self) -> float:
         """Auto-close a door that ate 10% of the day's risk."""
@@ -858,6 +876,7 @@ class GoalPortfolioEnv:
             action = WAIT
         extra = 0.0
         self._step_bonus = 0.0
+        self._step_closed_pnls = []
         self.day.closed_green = False
         extra += self._flatten_against_masks()
         spec = self.decode(action)
@@ -869,6 +888,11 @@ class GoalPortfolioEnv:
             extra += self._open(spec)
 
         extra += self._cut_trade_risk()
+        close_bonus_blob = (
+            self._close_bonus_snapshot()
+            if spec["kind"] in {"close_all", "close_symbol"} and self._step_closed_pnls
+            else None
+        )
 
         for pos in self.positions:
             self._mark_cci(pos)
@@ -980,4 +1004,6 @@ class GoalPortfolioEnv:
             "max_dd": float(self.day.worst_pnl),
             "step_bonus": float(self._step_bonus),
         }
+        if close_bonus_blob is not None:
+            info["close_bonus"] = close_bonus_blob
         return self._obs(), float(reward), done, info

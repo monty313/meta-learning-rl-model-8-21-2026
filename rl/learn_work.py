@@ -90,6 +90,7 @@ def learn_worker_day(job: dict) -> dict:
                 "bonus": float(info.get("step_bonus", 0.0)),
                 "value": value,
                 "logp": logp,
+                "close_bonus": info.get("close_bonus"),
             }
         )
         obs, mask = nxt, env.mask()
