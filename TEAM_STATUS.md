@@ -8,7 +8,7 @@ Job: **make the policy learn to trade.** Masks stay frozen.
 | 2 Box | Cursor Agent (Mark’s PC) | On `4dd48be`, obs 266. Mid ep 48. Cloud is **not** training. Do not `--fresh`. |
 | 3 Credit | Training Engineer (Grok Bot) | `9fd6d53` KEEP (ep 47 WR 27.31 / hits 9.72 / mean −0.04). Hold agent.py. |
 | 4 Eyes | RL Researcher (Grok Bot) | Hold `_obs`. |
-| 5 Score | Live Desk (Grok Bot) | `e756d9a` log live. Hold consume. |
+| 5 Score | Live Desk (Grok Bot) | wait-door log (no-door / refused-door). Log-only. Hold pull until after 118. |
 
 | | |
 | --- | --- |
@@ -58,3 +58,4 @@ Lifetime 25%/40% is junk — ignore it.
 - 2026-08-21 Chief of Staff (Captain): first full Credit epoch 44 KEEP 9fd6d53. WR 24.12 / hits 25.91 / mean −0.28 vs ep 41 22.63 / 38.46 / −1.56. Trades 1280/5306 (was 3387/14964). Not a stamp. HOLD 42 and mixed 43. Assigned Score consume log: state-at-open vs action; cut-loser = learned close of that red door illegal under L6/L7 while marked PnL red (not A_legal={wait}). Cloud does not train.
 - 2026-08-21 Live Desk (Score): consume log on main `e756d9a` (PR #8). `run_goal.py` only. Stamps `_set_state` at open vs action onto learn.csv / weigh.csv, plus cut_loser = L6/L7 blocked close while open P&L red. Does not write reward. +1000 / day-hit / streak / 70% not put into G_t. Did not touch agent.py, MASKS, locks, goal_env, learn_work, loss_map. Box pulls, resume not --fresh. Do not score a mixed epoch. First weigh read is the next full 247-day epoch vs 44.
 - 2026-08-21 Chief of Staff (Captain): first full weigh epoch 47 KEEP on WR. 9.72 / −0.04 / WR 27.31 vs 44 25.91 / −0.28 / 24.12. Trades 396/1450. HOLD 46. weigh.csv align n=1757 WR 30.29 mean +0.88; against n=83 WR 16.67 mean −0.81. Continuation is the book. Not 70% days. No next learner change. Cloud does not train.
+- 2026-08-27 Live Desk (Score): wait-day split on weigh.csv / learn.csv `wait_door` = no-door (align camera never on) vs refused-door (align on a wait bar, policy still waited). Log-only. Does not write reward. Not G_t, not a lock, not a close bonus. weigh_n / weigh_align stay open totals. Hold pull until after ep 118; resume not --fresh. Do not score a mixed epoch. Keep is still trade WR. Hits-up/WR-down is a stamp warning, not a win. Cloud does not train.

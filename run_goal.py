@@ -76,6 +76,7 @@ LEARN_FIELDS = FIELDS + [
     "weigh_buy",
     "weigh_sell",
     "cut_loser",
+    "wait_door",
 ]
 LADDER_FIELDS = FIELDS + ["result", "risk_pct", "try_n", "resets", "best_risk"]
 WEIGH_FIELDS = [
@@ -88,6 +89,7 @@ WEIGH_FIELDS = [
     "state_deep",
     "state_flip",
     "closed_pnl",
+    "wait_door",
 ]
 
 
@@ -134,6 +136,22 @@ def _book_open_pnl_npos(obs, n_symbols: int, n_sets: int) -> tuple[float, float]
     return float(vec[lay["book"] + 5]), float(vec[lay["book"] + 6])
 
 
+def _any_wait_align(obs, n_symbols: int, n_sets: int) -> bool | None:
+    """True if any Watch-vs-Anchor align camera is on. None if pre-camera obs."""
+    vec = _as_obs(obs)
+    lay = _camera_layout(n_symbols, n_sets)
+    if vec is None or vec.size < lay["total"]:
+        return None
+    for symbol_i in range(n_symbols):
+        for set_id in SETS:
+            state = _set_state_at(obs, int(set_id), symbol_i, n_symbols, n_sets)
+            if state is None:
+                return None
+            if state[0] >= 0.5:
+                return True
+    return False
+
+
 def _close_illegal(env: GoalPortfolioEnv, mask) -> bool:
     """L6/L7: close_all / close_symbol masked. Not A_legal={wait} (wait is always legal)."""
     m = np.asarray(mask)
@@ -162,13 +180,19 @@ def _close_pnl_queues(closed: list) -> dict:
 def weigh_and_cut_loser(
     env: GoalPortfolioEnv, batch: list, closed: list
 ) -> tuple[dict, list[dict]]:
-    """Logging only. Reads batch obs/mask/action. Does not write reward."""
+    """Logging only. Reads batch obs/mask/action. Does not write reward.
+
+    Wait-days (no open actions) stamp wait_door = no-door | refused-door.
+    Those rows are not counted in weigh_n / weigh_align.
+    """
     n_symbols = int(env.n_symbols)
     n_sets = int(env.n_sets)
     queues = _close_pnl_queues(closed)
     opens: list[dict] = []
     cut_loser = 0
     against = align = deep = flip = buy = sell = 0
+    wait_align_seen = False
+    wait_align_known = False
     for step in batch:
         obs = step.get("obs")
         mask = step.get("mask")
@@ -179,6 +203,12 @@ def weigh_and_cut_loser(
             open_pnl, n_pos = cams
             if n_pos > 0.0 and open_pnl < 0.0 and _close_illegal(env, mask):
                 cut_loser += 1
+        if spec.get("kind") == "wait":
+            hit = _any_wait_align(obs, n_symbols, n_sets)
+            if hit is not None:
+                wait_align_known = True
+                if hit:
+                    wait_align_seen = True
         if spec.get("kind") != "open":
             continue
         side = "buy" if int(spec.get("side", 0)) > 0 else "sell"
@@ -216,6 +246,24 @@ def weigh_and_cut_loser(
                 "state_deep": a2,
                 "state_flip": a3,
                 "closed_pnl": pnl,
+                "wait_door": "",
+            }
+        )
+    wait_door = ""
+    wait_rows: list[dict] = []
+    if not opens:
+        if wait_align_known:
+            wait_door = "refused-door" if wait_align_seen else "no-door"
+        wait_rows.append(
+            {
+                "set": "",
+                "side": "wait",
+                "state_align": "",
+                "state_against": "",
+                "state_deep": "",
+                "state_flip": "",
+                "closed_pnl": "",
+                "wait_door": wait_door,
             }
         )
     summary = {
@@ -227,8 +275,9 @@ def weigh_and_cut_loser(
         "weigh_buy": buy,
         "weigh_sell": sell,
         "cut_loser": cut_loser,
+        "wait_door": wait_door,
     }
-    return summary, opens
+    return summary, opens + wait_rows
 
 
 def _widen_csv(path: Path, fields: list[str]) -> None:
@@ -675,6 +724,7 @@ def run_learn(args) -> None:
     )
     rows = read_csv_rows(LEARN_CSV)
     _widen_csv(LEARN_CSV, LEARN_FIELDS)
+    _widen_csv(WEIGH_CSV, WEIGH_FIELDS)
     trade_wins = 0
     trade_n = 0
     if rows and rows[-1].get("trade_wins") not in (None, ""):
@@ -776,6 +826,7 @@ def run_learn(args) -> None:
             "weigh_buy": stamp["weigh_buy"],
             "weigh_sell": stamp["weigh_sell"],
             "cut_loser": stamp["cut_loser"],
+            "wait_door": stamp.get("wait_door", ""),
         }
         append_eod(row, path=LEARN_CSV, fields=LEARN_FIELDS)
         rows.append(row)
@@ -795,9 +846,11 @@ def run_learn(args) -> None:
             f"rew {float(info.get('reward', 0.0)):+.1f}  "
             f"$ {info['equity']:.0f}"
         )
+        wait_note = f"  wait-door {stamp['wait_door']}" if stamp.get("wait_door") else ""
         print(
             f"  weigh {stamp['weigh_n']} open  {stamp['weigh_against']} against  "
             f"{stamp['weigh_align']} align  cut-loser {stamp['cut_loser']}"
+            f"{wait_note}"
         )
 
     try:
