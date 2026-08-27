@@ -152,24 +152,49 @@ class ObsCameraTests(unittest.TestCase):
         obs = env._obs()
         lay = _layout()
         set1 = obs[lay["think"] : lay["think"] + OBS_SET_NEW]
-        state = set1[-OBS_STATE:]
-        self.assertTrue(np.allclose(state, [1.0, 0.0, 0.0, 0.0]))
+        self.assertFalse(np.allclose(set1[:-OBS_STATE], 0.0))
+        self.assertTrue(np.allclose(set1[-OBS_STATE:], 0.0))
+        self.assertTrue(np.allclose(env._set_state(book, i), [1.0, 0.0, 0.0, 0.0]))
 
         book["fast_close"][i] = 80.0
         book["fast_cci10"][i] = -40.0
         book["fast_cci100"][i] = -30.0
         obs2 = env._obs()
         state2 = obs2[lay["think"] : lay["think"] + OBS_SET_NEW][-OBS_STATE:]
-        self.assertAlmostEqual(float(state2[0]), 0.0, places=5)
-        self.assertGreater(float(state2[1]) + float(state2[2]), 0.0)
-        self.assertAlmostEqual(float(state2[3]), 0.0, places=5)
+        self.assertTrue(np.allclose(state2, 0.0))
+        got2 = env._set_state(book, i)
+        self.assertAlmostEqual(float(got2[0]), 0.0, places=5)
+        self.assertGreater(float(got2[1]) + float(got2[2]), 0.0)
+        self.assertAlmostEqual(float(got2[3]), 0.0, places=5)
 
         book["mid_close"][i] = 80.0
         book["mid_cci10"][i] = -40.0
         book["mid_cci100"][i] = -30.0
         obs3 = env._obs()
         state3 = obs3[lay["think"] : lay["think"] + OBS_SET_NEW][-OBS_STATE:]
-        self.assertTrue(np.allclose(state3, [0.0, 0.0, 0.0, 1.0]))
+        self.assertTrue(np.allclose(state3, 0.0))
+        self.assertTrue(np.allclose(env._set_state(book, i), [0.0, 0.0, 0.0, 1.0]))
+
+    def test_obs_state_slots_stay_zero_on_every_set(self) -> None:
+        env = GoalPortfolioEnv(_fake_universe(fill=np.nan))
+        env.reset_day(0)
+        i = env._bar()
+        for set_id in SETS:
+            book = env.books["US30"][set_id]
+            for layer in ("fast", "mid", "slow"):
+                book[f"{layer}_close"][i] = 110.0
+                book[f"{layer}_bb200_mid"][i] = 100.0
+                book[f"{layer}_cci10"][i] = 40.0
+                book[f"{layer}_cci100"][i] = 30.0
+        obs = env._obs()
+        lay = _layout()
+        think = obs[lay["think"] :]
+        self.assertEqual(len(think), 4 * OBS_SET_NEW)
+        for set_i in range(4):
+            chunk = think[set_i * OBS_SET_NEW : (set_i + 1) * OBS_SET_NEW]
+            self.assertTrue(np.allclose(chunk[-OBS_STATE:], 0.0))
+            self.assertFalse(np.allclose(chunk[:-OBS_STATE], 0.0))
+        self.assertEqual(obs.shape, (266,))
 
     def test_missing_think_series_stays_unnamed(self) -> None:
         env = GoalPortfolioEnv(_fake_universe(fill=np.nan))
@@ -202,6 +227,31 @@ class ObsCameraTests(unittest.TestCase):
             action, _logp, _value = policy.act(obs, mask, np.random.default_rng(0))
             self.assertGreaterEqual(action, 0)
             self.assertLess(action, env.n_actions)
+
+    def test_weigh_log_stamps_set_state_not_obs_slots(self) -> None:
+        from run_goal import weigh_and_cut_loser
+
+        env = GoalPortfolioEnv(_fake_universe(fill=np.nan))
+        env.reset_day(0)
+        i = env._bar()
+        book = env.books["US30"][1]
+        for layer in ("fast", "mid", "slow"):
+            book[f"{layer}_close"][i] = 110.0
+            book[f"{layer}_bb200_mid"][i] = 100.0
+            book[f"{layer}_cci10"][i] = 40.0
+            book[f"{layer}_cci100"][i] = 30.0
+        obs = env._obs()
+        lay = _layout()
+        set1 = obs[lay["think"] : lay["think"] + OBS_SET_NEW]
+        self.assertTrue(np.allclose(set1[-OBS_STATE:], 0.0))
+        self.assertTrue(np.allclose(env._set_state(book, i), [1.0, 0.0, 0.0, 0.0]))
+        batch = [{"obs": obs, "mask": env.mask(), "action": env.open_start}]
+        stamp, rows = weigh_and_cut_loser(env, batch, [], day_i=0)
+        self.assertEqual(stamp["weigh_n"], 1)
+        self.assertEqual(stamp["weigh_align"], 1)
+        self.assertEqual(stamp["weigh_against"], 0)
+        self.assertEqual(rows[0]["state_align"], 1)
+        self.assertEqual(rows[0]["state_against"], 0)
 
     def test_initial_balance_unchanged(self) -> None:
         env = GoalPortfolioEnv(_fake_universe())
