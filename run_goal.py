@@ -88,6 +88,8 @@ WEIGH_FIELDS = [
     "state_deep",
     "state_flip",
     "closed_pnl",
+    "against_then_align",
+    "bars_against",
 ]
 
 
@@ -146,6 +148,76 @@ def _close_illegal(env: GoalPortfolioEnv, mask) -> bool:
     return False
 
 
+def _state_onehot(
+    state: tuple[float, float, float, float] | None,
+) -> tuple[int, int, int, int] | None:
+    if state is None:
+        return None
+    try:
+        padded = list(state) + [0.0, 0.0, 0.0, 0.0]
+        return (
+            int(float(padded[0]) >= 0.5),
+            int(float(padded[1]) >= 0.5),
+            int(float(padded[2]) >= 0.5),
+            int(float(padded[3]) >= 0.5),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _path_against_then_align(
+    states: list[tuple[float, float, float, float] | None],
+) -> tuple[int | str, int | str]:
+    """Watch-vs-Anchor path after open. Blank if no camera bars. Not an actor input."""
+    saw_against = False
+    aligned_after = False
+    bars_against = 0
+    seen = False
+    for state in states:
+        bits = _state_onehot(state)
+        if bits is None:
+            continue
+        seen = True
+        align, against, _deep, _flip = bits
+        if against:
+            saw_against = True
+            bars_against += 1
+        elif saw_against and align:
+            aligned_after = True
+    if not seen:
+        return "", ""
+    return int(aligned_after), int(bars_against)
+
+
+def _trade_path_states(
+    env: GoalPortfolioEnv,
+    batch: list,
+    start_i: int,
+    set_id: int,
+    symbol_i: int,
+    symbol: str,
+) -> list[tuple[float, float, float, float] | None]:
+    """Per-bar _set_state cameras from open through the close action or EOD flatten."""
+    n_symbols = int(env.n_symbols)
+    n_sets = int(env.n_sets)
+    states: list[tuple[float, float, float, float] | None] = []
+    for step_i in range(start_i, len(batch)):
+        step = batch[step_i]
+        states.append(_set_state_at(step.get("obs"), set_id, symbol_i, n_symbols, n_sets))
+        if step_i == start_i:
+            continue
+        try:
+            spec = env.decode(int(step.get("action", 0)))
+        except (TypeError, ValueError):
+            continue
+        kind = spec.get("kind")
+        if kind == "close_all":
+            break
+        if kind == "close_symbol" and spec.get("symbol") == symbol:
+            break
+    return states
+
+
 def _close_pnl_queues(closed: list) -> dict:
     queues: dict = defaultdict(deque)
     for trade in closed:
@@ -169,7 +241,7 @@ def weigh_and_cut_loser(
     opens: list[dict] = []
     cut_loser = 0
     against = align = deep = flip = buy = sell = 0
-    for step in batch:
+    for step_i, step in enumerate(batch):
         obs = step.get("obs")
         mask = step.get("mask")
         action = int(step.get("action", 0))
@@ -183,6 +255,7 @@ def weigh_and_cut_loser(
             continue
         side = "buy" if int(spec.get("side", 0)) > 0 else "sell"
         set_id = int(spec.get("set_id", 0))
+        symbol = str(spec.get("symbol", ""))
         try:
             symbol_i = env.symbols.index(spec.get("symbol"))
         except ValueError:
@@ -203,10 +276,13 @@ def weigh_and_cut_loser(
             buy += 1
         else:
             sell += 1
-        key = (str(spec.get("symbol", "")), set_id, side)
+        key = (symbol, set_id, side)
         pnl = ""
         if queues[key]:
             pnl = queues[key].popleft()
+        path_ata, path_bars = _path_against_then_align(
+            _trade_path_states(env, batch, step_i, set_id, symbol_i, symbol)
+        )
         opens.append(
             {
                 "set": set_id,
@@ -216,6 +292,8 @@ def weigh_and_cut_loser(
                 "state_deep": a2,
                 "state_flip": a3,
                 "closed_pnl": pnl,
+                "against_then_align": path_ata,
+                "bars_against": path_bars,
             }
         )
     summary = {
@@ -675,6 +753,7 @@ def run_learn(args) -> None:
     )
     rows = read_csv_rows(LEARN_CSV)
     _widen_csv(LEARN_CSV, LEARN_FIELDS)
+    _widen_csv(WEIGH_CSV, WEIGH_FIELDS)
     trade_wins = 0
     trade_n = 0
     if rows and rows[-1].get("trade_wins") not in (None, ""):
