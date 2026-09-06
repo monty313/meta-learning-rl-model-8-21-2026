@@ -8,11 +8,31 @@ from pathlib import Path
 import numpy as np
 
 from rl.config import HOLD, INITIAL_BALANCE, LADDER_GOAL_PCT
+from rl.path_log import PATH_BUCKETS, attach_path_tags
 
 # _obs header is sin, cos, goal_frac, ... (Eyes cameras append after this).
 _GOAL_FRAC_OBS = 2
 # Learn locks 2.5% of $10k. obs[2] is marked/goal_cash; scale back to dollars.
 _GOAL_CASH = INITIAL_BALANCE * LADDER_GOAL_PCT
+ADV_PATH_DIG = Path(__file__).resolve().parent.parent / "runs" / "goal" / "adv_path_dig.jsonl"
+
+
+def _dig_stats(advs: list[float], ents: list[float]) -> dict[str, float]:
+    if not advs:
+        return {"mean_abs_adv": 0.0, "H": 0.0, "frac_adv_pos": 0.0}
+    a = np.asarray(advs, dtype=np.float64)
+    h = np.asarray(ents, dtype=np.float64)
+    return {
+        "mean_abs_adv": float(np.mean(np.abs(a))),
+        "H": float(np.mean(h)),
+        "frac_adv_pos": float(np.mean(a > 0.0)),
+    }
+
+
+def _append_adv_path_dig(record: dict) -> None:
+    ADV_PATH_DIG.parent.mkdir(parents=True, exist_ok=True)
+    with ADV_PATH_DIG.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record) + "\n")
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
@@ -119,9 +139,14 @@ class MaskedPolicy:
                 rets[t] = run
         return rets
 
-    def update(self, batch: list[dict]) -> dict[str, float]:
+    def update(self, batch: list[dict], env=None) -> dict[str, float]:
         """One REINFORCE step on a finished episode."""
         rets = self.assign_trade_credit(batch)
+        if env is not None:
+            try:
+                attach_path_tags(env, batch)
+            except Exception:
+                pass
 
         gw1 = np.zeros_like(self.w1)
         gb1 = np.zeros_like(self.b1)
@@ -129,6 +154,9 @@ class MaskedPolicy:
         gb2 = np.zeros_like(self.b2)
         gvw = np.zeros_like(self.vw)
         gvb = 0.0
+        dig_advs: list[float] = []
+        dig_ents: list[float] = []
+        dig_tags: list[str | None] = []
 
         for b, Gt in zip(batch, rets):
             if int(b["action"]) == 0 and Gt == 0.0:
@@ -143,9 +171,9 @@ class MaskedPolicy:
             dlog[action] += 1.0
             adv = Gt - b["value"]
             dlogits = dlog * adv
+            logp_all = np.log(np.maximum(probs, 1e-12))
+            ent = -float(np.sum(probs * logp_all))
             if self.entropy_coef:
-                logp_all = np.log(np.maximum(probs, 1e-12))
-                ent = -float(np.sum(probs * logp_all))
                 dlogits += self.entropy_coef * (-probs * (logp_all + ent))
             gw2 += np.outer(h, dlogits)
             gb2 += dlogits
@@ -155,6 +183,10 @@ class MaskedPolicy:
             # baseline
             gvw += obs * adv
             gvb += adv
+            dig_advs.append(float(adv))
+            dig_ents.append(ent)
+            tag = b.get("path_tag")
+            dig_tags.append(tag if tag in PATH_BUCKETS else None)
 
         n = max(len(batch), 1)
         self.w1 += self.lr * gw1 / n
@@ -163,7 +195,25 @@ class MaskedPolicy:
         self.b2 += self.lr * gb2 / n
         self.vw += self.lr * gvw / n
         self.vb += self.lr * gvb / n
+        self._log_adv_path_dig(dig_advs, dig_ents, dig_tags)
         return {"ret_mean": float(np.mean(rets)), "adv_mean": float(np.mean(rets))}
+
+    def _log_adv_path_dig(
+        self, advs: list[float], ents: list[float], tags: list[str | None]
+    ) -> None:
+        """Eyes JSONL only. Does not write weights, reward, or G_t."""
+        record = _dig_stats(advs, ents)
+        if any(tag in PATH_BUCKETS for tag in tags):
+            for name in PATH_BUCKETS:
+                idx = [i for i, tag in enumerate(tags) if tag == name]
+                record[name] = _dig_stats(
+                    [advs[i] for i in idx],
+                    [ents[i] for i in idx],
+                )
+        try:
+            _append_adv_path_dig(record)
+        except Exception:
+            pass
 
     def weights(self) -> dict[str, np.ndarray]:
         return {"w1": self.w1, "b1": self.b1, "w2": self.w2, "b2": self.b2, "vw": self.vw, "vb": self.vb}

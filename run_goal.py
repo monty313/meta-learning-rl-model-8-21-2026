@@ -19,17 +19,8 @@ from rl.config import (
     LADDER_GOAL_PCT,
     LADDER_RISK_START,
     LADDER_STUCK_TRIES,
-    SETS,
 )
-from rl.goal_env import (
-    OBS_5M,
-    OBS_BOOK,
-    OBS_HEAD,
-    OBS_SET_NEW,
-    OBS_SET_OLD,
-    OBS_STATE,
-    GoalPortfolioEnv,
-)
+from rl.goal_env import GoalPortfolioEnv
 from rl.goal_plots import (
     plot_eod_pct,
     plot_equity,
@@ -42,6 +33,14 @@ from rl.ladder import reset_risk, tighter_risk
 from rl.learn_work import clamp_day_score
 from rl.live_io import install_live_page, write_live
 from rl.loss_map import append_closed_trades, write_loss_snapshot
+from rl.path_log import (
+    as_obs,
+    camera_layout,
+    path_against_then_align,
+    set_state_at,
+    state_onehot,
+    trade_path_states,
+)
 from rl.rewards import ensure_file, load_rewards
 from rl.universe import load_universe
 
@@ -88,41 +87,50 @@ WEIGH_FIELDS = [
     "state_deep",
     "state_flip",
     "closed_pnl",
+    "against_then_align",
+    "bars_against",
 ]
 
 
 def _camera_layout(n_symbols: int, n_sets: int) -> dict[str, int]:
     """Eyes e629c0b camera offsets. Old 112-wide obs ends at the book start."""
-    book = OBS_HEAD + n_symbols * n_sets * OBS_SET_OLD
-    five = book + OBS_BOOK
-    think = five + n_symbols * OBS_5M
-    total = think + n_symbols * n_sets * OBS_SET_NEW
-    return {"book": book, "five": five, "think": think, "total": total}
+    return camera_layout(n_symbols, n_sets)
 
 
 def _as_obs(obs) -> np.ndarray | None:
-    if obs is None:
-        return None
-    return np.asarray(obs, dtype=np.float64).reshape(-1)
+    return as_obs(obs)
 
 
 def _set_state_at(
     obs, set_id: int, symbol_i: int, n_symbols: int, n_sets: int
 ) -> tuple[float, float, float, float] | None:
     """Watch-vs-Anchor one-hot from _set_state cameras. None if pre-camera obs."""
-    vec = _as_obs(obs)
-    lay = _camera_layout(n_symbols, n_sets)
-    if vec is None or vec.size < lay["total"]:
-        return None
-    try:
-        set_i = list(SETS).index(int(set_id))
-    except (TypeError, ValueError):
-        return None
-    start = lay["think"] + (symbol_i * n_sets + set_i) * OBS_SET_NEW
-    chunk = vec[start + (OBS_SET_NEW - OBS_STATE) : start + OBS_SET_NEW]
-    if chunk.size < OBS_STATE:
-        return None
-    return (float(chunk[0]), float(chunk[1]), float(chunk[2]), float(chunk[3]))
+    return set_state_at(obs, set_id, symbol_i, n_symbols, n_sets)
+
+
+def _state_onehot(
+    state: tuple[float, float, float, float] | None,
+) -> tuple[int, int, int, int] | None:
+    return state_onehot(state)
+
+
+def _path_against_then_align(
+    states: list[tuple[float, float, float, float] | None],
+) -> tuple[int | str, int | str]:
+    """Watch-vs-Anchor path after open. Blank if no camera bars. Not an actor input."""
+    return path_against_then_align(states)
+
+
+def _trade_path_states(
+    env: GoalPortfolioEnv,
+    batch: list,
+    start_i: int,
+    set_id: int,
+    symbol_i: int,
+    symbol: str,
+) -> list[tuple[float, float, float, float] | None]:
+    """Per-bar _set_state cameras from open through the close action or EOD flatten."""
+    return trade_path_states(env, batch, start_i, set_id, symbol_i, symbol)
 
 
 def _book_open_pnl_npos(obs, n_symbols: int, n_sets: int) -> tuple[float, float] | None:
@@ -169,7 +177,7 @@ def weigh_and_cut_loser(
     opens: list[dict] = []
     cut_loser = 0
     against = align = deep = flip = buy = sell = 0
-    for step in batch:
+    for step_i, step in enumerate(batch):
         obs = step.get("obs")
         mask = step.get("mask")
         action = int(step.get("action", 0))
@@ -183,6 +191,7 @@ def weigh_and_cut_loser(
             continue
         side = "buy" if int(spec.get("side", 0)) > 0 else "sell"
         set_id = int(spec.get("set_id", 0))
+        symbol = str(spec.get("symbol", ""))
         try:
             symbol_i = env.symbols.index(spec.get("symbol"))
         except ValueError:
@@ -203,10 +212,13 @@ def weigh_and_cut_loser(
             buy += 1
         else:
             sell += 1
-        key = (str(spec.get("symbol", "")), set_id, side)
+        key = (symbol, set_id, side)
         pnl = ""
         if queues[key]:
             pnl = queues[key].popleft()
+        path_ata, path_bars = _path_against_then_align(
+            _trade_path_states(env, batch, step_i, set_id, symbol_i, symbol)
+        )
         opens.append(
             {
                 "set": set_id,
@@ -216,6 +228,8 @@ def weigh_and_cut_loser(
                 "state_deep": a2,
                 "state_flip": a3,
                 "closed_pnl": pnl,
+                "against_then_align": path_ata,
+                "bars_against": path_bars,
             }
         )
     summary = {
@@ -418,7 +432,7 @@ def rollout_day(
 
 def run_day(env: GoalPortfolioEnv, policy: MaskedPolicy, rng: np.random.Generator, day_i: int, epoch: int = 0) -> dict:
     batch, info = rollout_day(env, policy, rng, day_i, epoch, live=True)
-    policy.update(batch)
+    policy.update(batch, env=env)
     return info
 
 
@@ -675,6 +689,7 @@ def run_learn(args) -> None:
     )
     rows = read_csv_rows(LEARN_CSV)
     _widen_csv(LEARN_CSV, LEARN_FIELDS)
+    _widen_csv(WEIGH_CSV, WEIGH_FIELDS)
     trade_wins = 0
     trade_n = 0
     if rows and rows[-1].get("trade_wins") not in (None, ""):
@@ -729,7 +744,7 @@ def run_learn(args) -> None:
         else:
             env.goal_streak = 0
         info["goal_streak"] = env.goal_streak
-        policy.update(batch)
+        policy.update(batch, env=env)
         env.hud = {
             "mode": "learn",
             "goal_line_pct": 100.0 * LADDER_GOAL_PCT,
