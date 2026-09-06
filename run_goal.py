@@ -432,7 +432,7 @@ def rollout_day(
 
 def run_day(env: GoalPortfolioEnv, policy: MaskedPolicy, rng: np.random.Generator, day_i: int, epoch: int = 0) -> dict:
     batch, info = rollout_day(env, policy, rng, day_i, epoch, live=True)
-    policy.update(batch, env=env)
+    policy.update(batch, env=env, epoch=epoch, day=info.get("day"))
     return info
 
 
@@ -744,7 +744,7 @@ def run_learn(args) -> None:
         else:
             env.goal_streak = 0
         info["goal_streak"] = env.goal_streak
-        policy.update(batch, env=env)
+        policy.update(batch, env=env, epoch=epoch, day=info.get("day"))
         env.hud = {
             "mode": "learn",
             "goal_line_pct": 100.0 * LADDER_GOAL_PCT,

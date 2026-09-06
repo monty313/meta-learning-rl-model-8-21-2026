@@ -15,10 +15,14 @@ OBS_5M = 10
 OBS_STATE = 4
 OBS_SET_NEW = 3 * 10 + OBS_STATE
 
-PATH_ALIGN_NO_TURNBACK = "align_no_turnback"
-PATH_AGAINST_THEN_ALIGN = "against_then_align"
+PATH_A = "A"
+PATH_B = "B"
+PATH_AGAINST_OPEN = "against_open"
 PATH_OTHER = "other"
-PATH_BUCKETS = (PATH_ALIGN_NO_TURNBACK, PATH_AGAINST_THEN_ALIGN, PATH_OTHER)
+PATH_BUCKETS = (PATH_A, PATH_B, PATH_AGAINST_OPEN, PATH_OTHER)
+# Old names kept as aliases for the first dig split.
+PATH_ALIGN_NO_TURNBACK = PATH_A
+PATH_AGAINST_THEN_ALIGN = PATH_B
 
 
 def camera_layout(n_symbols: int, n_sets: int) -> dict[str, int]:
@@ -125,40 +129,122 @@ def trade_path_states(
     return states
 
 
-def path_bucket(states: list[tuple[float, float, float, float] | None]) -> str | None:
-    """align_no_turnback / against_then_align / other. None if cameras missing."""
-    ata, bars = path_against_then_align(states)
-    if ata == "" and bars == "":
-        return None
+def open_path_tag(
+    state_align,
+    state_against,
+    against_then_align,
+) -> str:
+    """Captain OPEN sidecar: A | B | against_open | other. Not an actor input."""
     try:
-        ata_i = int(ata)
-        bars_i = int(bars)
+        ata = int(against_then_align)
     except (TypeError, ValueError):
-        return None
-    if ata_i == 1:
-        return PATH_AGAINST_THEN_ALIGN
-    saw_align = False
-    for state in states:
-        bits = state_onehot(state)
-        if bits is not None and bits[0]:
-            saw_align = True
-            break
-    if bars_i == 0 and saw_align:
-        return PATH_ALIGN_NO_TURNBACK
+        ata = 0
+    try:
+        aligned = int(state_align)
+    except (TypeError, ValueError):
+        aligned = 0
+    try:
+        against = int(state_against)
+    except (TypeError, ValueError):
+        against = 0
+    if ata == 1:
+        return PATH_B
+    if aligned == 1:
+        return PATH_A
+    if against == 1:
+        return PATH_AGAINST_OPEN
     return PATH_OTHER
 
 
-def attach_path_tags(env, batch: list) -> None:
-    """Stamp path_tag on batch steps. Logging only — does not write reward or G_t."""
-    windows: list[tuple[int, int, str]] = []
+def path_bucket(states: list[tuple[float, float, float, float] | None]) -> str | None:
+    """A / B / against_open / other. None if cameras missing."""
+    ata, _bars = path_against_then_align(states)
+    open_bits = None
+    for state in states:
+        bits = state_onehot(state)
+        if bits is not None:
+            open_bits = bits
+            break
+    if open_bits is None and ata == "":
+        return None
+    state_align = open_bits[0] if open_bits else 0
+    state_against = open_bits[1] if open_bits else 0
+    return open_path_tag(state_align, state_against, ata)
+
+
+def _open_spec(env, step) -> dict | None:
+    try:
+        spec = env.decode(int(step.get("action", 0)))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if spec.get("kind") != "open":
+        return None
+    return spec
+
+
+def open_sidecar_meta(env, batch: list) -> list[dict]:
+    """Per-open Eyes fields. Logging only — does not write reward, obs, or G_t."""
+    rows: list[dict] = []
+    if env is None:
+        return rows
+    n_symbols = int(getattr(env, "n_symbols", 1) or 1)
+    n_sets = int(getattr(env, "n_sets", 1) or 1)
     for step_i, step in enumerate(batch):
+        spec = _open_spec(env, step)
+        if spec is None:
+            continue
+        symbol = str(spec.get("symbol") or "")
         try:
-            spec = env.decode(int(step.get("action", 0)))
+            set_id = int(spec.get("set_id", 0))
         except (TypeError, ValueError):
             continue
-        if spec.get("kind") != "open":
+        try:
+            symbol_i = env.symbols.index(spec.get("symbol"))
+        except (ValueError, AttributeError):
+            symbol_i = 0
+        states = trade_path_states(env, batch, step_i, set_id, symbol_i, symbol)
+        ata, bars = path_against_then_align(states)
+        bits = state_onehot(set_state_at(step.get("obs"), set_id, symbol_i, n_symbols, n_sets))
+        if bits is None:
+            state_align: int | None = None
+            state_against: int | None = None
+        else:
+            state_align, state_against = bits[0], bits[1]
+        try:
+            ata_i: int | None = int(ata)
+        except (TypeError, ValueError):
+            ata_i = None
+        try:
+            bars_i: int | None = int(bars)
+        except (TypeError, ValueError):
+            bars_i = None
+        side = "buy" if int(spec.get("side", 0)) > 0 else "sell"
+        rows.append(
+            {
+                "step_k": step_i,
+                "path_tag": open_path_tag(state_align, state_against, ata_i),
+                "against_then_align": ata_i,
+                "bars_against": bars_i,
+                "state_align": state_align,
+                "state_against": state_against,
+                "set": set_id,
+                "side": side,
+                "symbol": symbol or None,
+            }
+        )
+    return rows
+
+
+def step_path_tags(env, batch: list) -> list[str | None]:
+    """Per-step path tags for the day dig split. Does not mutate batch."""
+    tags: list[str | None] = [None] * len(batch)
+    if env is None:
+        return tags
+    for step_i, step in enumerate(batch):
+        spec = _open_spec(env, step)
+        if spec is None:
             continue
-        symbol = str(spec.get("symbol", ""))
+        symbol = str(spec.get("symbol") or "")
         try:
             set_id = int(spec.get("set_id", 0))
         except (TypeError, ValueError):
@@ -171,7 +257,13 @@ def attach_path_tags(env, batch: list) -> None:
         tag = path_bucket(states)
         if tag is None:
             continue
-        windows.append((step_i, step_i + len(states), tag))
-    for start, end, tag in windows:
-        for j in range(start, min(end, len(batch))):
+        for j in range(step_i, min(step_i + len(states), len(batch))):
+            tags[j] = tag
+    return tags
+
+
+def attach_path_tags(env, batch: list) -> None:
+    """Optional stamp. Logging only — does not write reward or G_t."""
+    for j, tag in enumerate(step_path_tags(env, batch)):
+        if tag is not None:
             batch[j]["path_tag"] = tag

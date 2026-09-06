@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from rl.agent import ADV_PATH_DIG, MaskedPolicy, _softmax
+from rl.agent import ADV_PATH_DIG, GT_PATH_DIG, MaskedPolicy, _softmax
 from rl.config import LADDER_GOAL_PCT, LADDER_RISK_START, SETS
 from rl.goal_env import (
     CLOSE_ALL,
@@ -19,10 +19,12 @@ from rl.goal_env import (
     GoalPortfolioEnv,
 )
 from rl.path_log import (
-    PATH_AGAINST_THEN_ALIGN,
-    PATH_ALIGN_NO_TURNBACK,
+    PATH_A,
+    PATH_AGAINST_OPEN,
+    PATH_B,
     PATH_OTHER,
     attach_path_tags,
+    open_path_tag,
     path_bucket,
 )
 from run_goal import _camera_layout
@@ -152,15 +154,19 @@ class AdvPathDigTests(unittest.TestCase):
         self.open_buy = _open_action(self.env, set_id=1, side=1)
         self.tmp = tempfile.TemporaryDirectory()
         self.dig = Path(self.tmp.name) / "adv_path_dig.jsonl"
-        self._orig = ADV_PATH_DIG
+        self.gt_dig = Path(self.tmp.name) / "gt_path_dig.jsonl"
         import rl.agent as agent_mod
 
+        self._orig_adv = ADV_PATH_DIG
+        self._orig_gt = GT_PATH_DIG
         agent_mod.ADV_PATH_DIG = self.dig
+        agent_mod.GT_PATH_DIG = self.gt_dig
 
     def tearDown(self) -> None:
         import rl.agent as agent_mod
 
-        agent_mod.ADV_PATH_DIG = self._orig
+        agent_mod.ADV_PATH_DIG = self._orig_adv
+        agent_mod.GT_PATH_DIG = self._orig_gt
         self.tmp.cleanup()
 
     def _policy(self) -> MaskedPolicy:
@@ -179,15 +185,15 @@ class AdvPathDigTests(unittest.TestCase):
         ]
 
     def test_path_buckets(self) -> None:
-        align_states = [ALIGN, ALIGN, ALIGN]
-        self.assertEqual(path_bucket(align_states), PATH_ALIGN_NO_TURNBACK)
-        ata_states = [AGAINST, AGAINST, ALIGN]
-        self.assertEqual(path_bucket(ata_states), PATH_AGAINST_THEN_ALIGN)
-        other_states = [AGAINST, AGAINST, AGAINST]
-        self.assertEqual(path_bucket(other_states), PATH_OTHER)
-        deep_states = [DEEP, DEEP]
-        self.assertEqual(path_bucket(deep_states), PATH_OTHER)
+        self.assertEqual(path_bucket([ALIGN, ALIGN, ALIGN]), PATH_A)
+        self.assertEqual(path_bucket([AGAINST, AGAINST, ALIGN]), PATH_B)
+        self.assertEqual(path_bucket([AGAINST, AGAINST, AGAINST]), PATH_AGAINST_OPEN)
+        self.assertEqual(path_bucket([DEEP, DEEP]), PATH_OTHER)
         self.assertIsNone(path_bucket([None, None]))
+        self.assertEqual(open_path_tag(1, 0, 0), PATH_A)
+        self.assertEqual(open_path_tag(0, 1, 1), PATH_B)
+        self.assertEqual(open_path_tag(0, 1, 0), PATH_AGAINST_OPEN)
+        self.assertEqual(open_path_tag(0, 0, 0), PATH_OTHER)
 
     def test_attach_does_not_write_reward_or_gt_inputs(self) -> None:
         batch = self._cash_batch([ALIGN, ALIGN, ALIGN], [0.0, 0.4, 0.4])
@@ -198,7 +204,7 @@ class AdvPathDigTests(unittest.TestCase):
         self.assertEqual([b["reward"] for b in batch], rewards)
         self.assertEqual([float(b["obs"][2]) for b in batch], obs2)
         self.assertEqual([b["action"] for b in batch], actions)
-        self.assertEqual(batch[0]["path_tag"], PATH_ALIGN_NO_TURNBACK)
+        self.assertEqual(batch[0]["path_tag"], PATH_A)
 
     def test_update_writes_jsonl_and_path_split(self) -> None:
         batch = self._cash_batch([AGAINST, AGAINST, ALIGN], [0.0, 0.1, 0.4])
@@ -209,9 +215,9 @@ class AdvPathDigTests(unittest.TestCase):
         self.assertIn("mean_abs_adv", rec)
         self.assertIn("H", rec)
         self.assertIn("frac_adv_pos", rec)
-        self.assertIn(PATH_AGAINST_THEN_ALIGN, rec)
+        self.assertIn(PATH_B, rec)
         for key in ("mean_abs_adv", "H", "frac_adv_pos"):
-            self.assertIn(key, rec[PATH_AGAINST_THEN_ALIGN])
+            self.assertIn(key, rec[PATH_B])
         self.assertGreaterEqual(rec["H"], 0.0)
         self.assertGreaterEqual(rec["frac_adv_pos"], 0.0)
         self.assertLessEqual(rec["frac_adv_pos"], 1.0)
@@ -221,10 +227,10 @@ class AdvPathDigTests(unittest.TestCase):
         policy = self._policy()
         policy.update(batch, env=self.env)
         rec = json.loads(self.dig.read_text(encoding="utf-8").splitlines()[-1])
-        self.assertIn(PATH_ALIGN_NO_TURNBACK, rec)
-        self.assertIn("mean_abs_adv", rec[PATH_ALIGN_NO_TURNBACK])
-        self.assertIn("H", rec[PATH_ALIGN_NO_TURNBACK])
-        self.assertIn("frac_adv_pos", rec[PATH_ALIGN_NO_TURNBACK])
+        self.assertIn(PATH_A, rec)
+        self.assertIn("mean_abs_adv", rec[PATH_A])
+        self.assertIn("H", rec[PATH_A])
+        self.assertIn("frac_adv_pos", rec[PATH_A])
 
     def test_update_without_tags_has_no_split(self) -> None:
         batch = self._cash_batch([ALIGN, ALIGN, ALIGN], [0.0, 0.2, 0.2])
@@ -234,10 +240,12 @@ class AdvPathDigTests(unittest.TestCase):
         self.assertIn("mean_abs_adv", rec)
         self.assertIn("H", rec)
         self.assertIn("frac_adv_pos", rec)
-        self.assertNotIn(PATH_ALIGN_NO_TURNBACK, rec)
-        self.assertNotIn(PATH_AGAINST_THEN_ALIGN, rec)
+        self.assertNotIn(PATH_A, rec)
+        self.assertNotIn(PATH_B, rec)
+        self.assertNotIn(PATH_AGAINST_OPEN, rec)
         self.assertNotIn(PATH_OTHER, rec)
         self.assertTrue(all("path_tag" not in step for step in batch))
+        self.assertFalse(self.gt_dig.exists())
 
     def test_learning_math_unchanged(self) -> None:
         batch = self._cash_batch([AGAINST, ALIGN, ALIGN], [0.0, 0.2, 0.5])
@@ -246,7 +254,7 @@ class AdvPathDigTests(unittest.TestCase):
         frozen.set_weights(live.weights())
         gt_before = live.assign_trade_credit(batch)
         cash_before = live.closed_trade_pnl(batch)
-        live.update(batch, env=self.env)
+        live.update(batch, env=self.env, epoch=47, day="2024-01-02")
         gt_after = live.assign_trade_credit(batch)
         cash_after = live.closed_trade_pnl(batch)
         self.assertTrue(np.allclose(gt_before, gt_after))
@@ -258,8 +266,66 @@ class AdvPathDigTests(unittest.TestCase):
         self.assertTrue(np.allclose(live.b2, frozen.b2))
         self.assertTrue(np.allclose(live.vw, frozen.vw))
         self.assertAlmostEqual(live.vb, frozen.vb)
-        self.assertEqual(batch[0]["path_tag"], PATH_AGAINST_THEN_ALIGN)
+        self.assertTrue(all("path_tag" not in step for step in batch))
         self.assertNotIn("path_tag", frozen.weights())
+
+    def test_open_sidecar_after_credit(self) -> None:
+        batch = self._cash_batch([AGAINST, AGAINST, ALIGN], [0.0, 0.1, 0.4])
+        policy = self._policy()
+        gt = policy.assign_trade_credit(batch)
+        policy.update(batch, env=self.env, epoch=48, day="2024-01-03")
+        self.assertTrue(self.gt_dig.exists())
+        rows = [json.loads(line) for line in self.gt_dig.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(rows), 1)
+        rec = rows[0]
+        for key in (
+            "path_tag",
+            "against_then_align",
+            "bars_against",
+            "state_align",
+            "state_against",
+            "Gt",
+            "adv",
+            "V",
+            "epoch",
+            "day",
+            "set",
+            "side",
+            "step_k",
+            "symbol",
+        ):
+            self.assertIn(key, rec)
+        self.assertEqual(rec["path_tag"], PATH_B)
+        self.assertEqual(rec["against_then_align"], 1)
+        self.assertEqual(rec["bars_against"], 2)
+        self.assertEqual(rec["state_align"], 0)
+        self.assertEqual(rec["state_against"], 1)
+        self.assertEqual(rec["Gt"], float(gt[0]))
+        self.assertEqual(rec["V"], 0.25)
+        self.assertAlmostEqual(rec["adv"], float(gt[0]) - 0.25)
+        self.assertEqual(rec["epoch"], 48)
+        self.assertEqual(rec["day"], "2024-01-03")
+        self.assertEqual(rec["set"], 1)
+        self.assertEqual(rec["side"], "buy")
+        self.assertEqual(rec["step_k"], 0)
+        self.assertEqual(rec["symbol"], "US30")
+        kinds = {int(batch[r["step_k"]]["action"]) for r in rows}
+        self.assertTrue(all(self.env.decode(a).get("kind") == "open" for a in kinds))
+
+    def test_open_sidecar_path_tags(self) -> None:
+        cases = [
+            ([ALIGN, ALIGN, ALIGN], PATH_A, 0),
+            ([AGAINST, AGAINST, ALIGN], PATH_B, 1),
+            ([AGAINST, AGAINST, AGAINST], PATH_AGAINST_OPEN, 0),
+            ([DEEP, DEEP, DEEP], PATH_OTHER, 0),
+        ]
+        for states, tag, ata in cases:
+            self.gt_dig.write_text("", encoding="utf-8")
+            batch = self._cash_batch(states, [0.0, 0.1, 0.2])
+            self._policy().update(batch, env=self.env, epoch=1, day="2024-01-02")
+            rec = json.loads(self.gt_dig.read_text(encoding="utf-8").splitlines()[-1])
+            self.assertEqual(rec["path_tag"], tag, states)
+            self.assertEqual(rec["against_then_align"], ata)
 
 
 if __name__ == "__main__":

@@ -8,13 +8,14 @@ from pathlib import Path
 import numpy as np
 
 from rl.config import HOLD, INITIAL_BALANCE, LADDER_GOAL_PCT
-from rl.path_log import PATH_BUCKETS, attach_path_tags
+from rl.path_log import PATH_BUCKETS, open_sidecar_meta, step_path_tags
 
 # _obs header is sin, cos, goal_frac, ... (Eyes cameras append after this).
 _GOAL_FRAC_OBS = 2
 # Learn locks 2.5% of $10k. obs[2] is marked/goal_cash; scale back to dollars.
 _GOAL_CASH = INITIAL_BALANCE * LADDER_GOAL_PCT
 ADV_PATH_DIG = Path(__file__).resolve().parent.parent / "runs" / "goal" / "adv_path_dig.jsonl"
+GT_PATH_DIG = Path(__file__).resolve().parent.parent / "runs" / "goal" / "gt_path_dig.jsonl"
 
 
 def _dig_stats(advs: list[float], ents: list[float]) -> dict[str, float]:
@@ -29,10 +30,14 @@ def _dig_stats(advs: list[float], ents: list[float]) -> dict[str, float]:
     }
 
 
-def _append_adv_path_dig(record: dict) -> None:
-    ADV_PATH_DIG.parent.mkdir(parents=True, exist_ok=True)
-    with ADV_PATH_DIG.open("a", encoding="utf-8") as handle:
+def _append_jsonl(path: Path, record: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record) + "\n")
+
+
+def _append_adv_path_dig(record: dict) -> None:
+    _append_jsonl(ADV_PATH_DIG, record)
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
@@ -139,14 +144,16 @@ class MaskedPolicy:
                 rets[t] = run
         return rets
 
-    def update(self, batch: list[dict], env=None) -> dict[str, float]:
+    def update(self, batch: list[dict], env=None, epoch=None, day=None) -> dict[str, float]:
         """One REINFORCE step on a finished episode."""
         rets = self.assign_trade_credit(batch)
+        self._log_open_gt_path_dig(batch, rets, env, epoch, day)
+        step_tags = [None] * len(batch)
         if env is not None:
             try:
-                attach_path_tags(env, batch)
+                step_tags = step_path_tags(env, batch)
             except Exception:
-                pass
+                step_tags = [None] * len(batch)
 
         gw1 = np.zeros_like(self.w1)
         gb1 = np.zeros_like(self.b1)
@@ -158,7 +165,7 @@ class MaskedPolicy:
         dig_ents: list[float] = []
         dig_tags: list[str | None] = []
 
-        for b, Gt in zip(batch, rets):
+        for step_k, (b, Gt) in enumerate(zip(batch, rets)):
             if int(b["action"]) == 0 and Gt == 0.0:
                 continue
             obs = b["obs"].astype(np.float64)
@@ -185,7 +192,7 @@ class MaskedPolicy:
             gvb += adv
             dig_advs.append(float(adv))
             dig_ents.append(ent)
-            tag = b.get("path_tag")
+            tag = step_tags[step_k] if step_k < len(step_tags) else None
             dig_tags.append(tag if tag in PATH_BUCKETS else None)
 
         n = max(len(batch), 1)
@@ -197,6 +204,47 @@ class MaskedPolicy:
         self.vb += self.lr * gvb / n
         self._log_adv_path_dig(dig_advs, dig_ents, dig_tags)
         return {"ret_mean": float(np.mean(rets)), "adv_mean": float(np.mean(rets))}
+
+    def _log_open_gt_path_dig(
+        self, batch: list[dict], rets: np.ndarray, env, epoch, day
+    ) -> None:
+        """Eyes OPEN sidecar after assign_trade_credit. Not climb. Not obs."""
+        if env is None:
+            return
+        if day is None:
+            try:
+                day = str(env.days[int(env.day_i)][0])
+            except Exception:
+                day = None
+        try:
+            rows = open_sidecar_meta(env, batch)
+        except Exception:
+            return
+        try:
+            for row in rows:
+                k = int(row["step_k"])
+                Gt = float(rets[k]) if k < len(rets) else 0.0
+                value = float(batch[k].get("value", 0.0))
+                rec = {
+                    "path_tag": row["path_tag"],
+                    "against_then_align": row["against_then_align"],
+                    "bars_against": row["bars_against"],
+                    "state_align": row["state_align"],
+                    "state_against": row["state_against"],
+                    "Gt": Gt,
+                    "adv": Gt - value,
+                    "V": value,
+                    "epoch": epoch,
+                    "day": day,
+                    "set": row["set"],
+                    "side": row["side"],
+                    "step_k": k,
+                }
+                if row.get("symbol"):
+                    rec["symbol"] = row["symbol"]
+                _append_jsonl(GT_PATH_DIG, rec)
+        except Exception:
+            pass
 
     def _log_adv_path_dig(
         self, advs: list[float], ents: list[float], tags: list[str | None]
