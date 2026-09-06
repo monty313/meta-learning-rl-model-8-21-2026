@@ -102,10 +102,14 @@ def _as_obs(obs) -> np.ndarray | None:
 
 
 def _set_state_at(
-    obs, set_id: int, symbol_i: int, n_symbols: int, n_sets: int
+    env: GoalPortfolioEnv,
+    set_id: int,
+    symbol: str,
+    day_i: int | None,
+    step_k: int,
 ) -> tuple[float, float, float, float] | None:
-    """Watch-vs-Anchor one-hot from _set_state cameras. None if pre-camera obs."""
-    return set_state_at(obs, set_id, symbol_i, n_symbols, n_sets)
+    """Watch-vs-Anchor from env._set_state(book, day_start+step). Not from obs."""
+    return set_state_at(env, set_id, symbol, day_i, step_k)
 
 
 def _state_onehot(
@@ -126,11 +130,11 @@ def _trade_path_states(
     batch: list,
     start_i: int,
     set_id: int,
-    symbol_i: int,
     symbol: str,
+    day_i: int | None = None,
 ) -> list[tuple[float, float, float, float] | None]:
-    """Per-bar _set_state cameras from open through the close action or EOD flatten."""
-    return trade_path_states(env, batch, start_i, set_id, symbol_i, symbol)
+    """Per-bar env._set_state(book, day_start+step) from open through close / EOD."""
+    return trade_path_states(env, batch, start_i, set_id, symbol, day_i)
 
 
 def _book_open_pnl_npos(obs, n_symbols: int, n_sets: int) -> tuple[float, float] | None:
@@ -168,11 +172,13 @@ def _close_pnl_queues(closed: list) -> dict:
 
 
 def weigh_and_cut_loser(
-    env: GoalPortfolioEnv, batch: list, closed: list
+    env: GoalPortfolioEnv, batch: list, closed: list, day_i: int | None = None
 ) -> tuple[dict, list[dict]]:
     """Logging only. Reads batch obs/mask/action. Does not write reward."""
     n_symbols = int(env.n_symbols)
     n_sets = int(env.n_sets)
+    if day_i is None:
+        day_i = int(env.day_i)
     queues = _close_pnl_queues(closed)
     opens: list[dict] = []
     cut_loser = 0
@@ -192,11 +198,7 @@ def weigh_and_cut_loser(
         side = "buy" if int(spec.get("side", 0)) > 0 else "sell"
         set_id = int(spec.get("set_id", 0))
         symbol = str(spec.get("symbol", ""))
-        try:
-            symbol_i = env.symbols.index(spec.get("symbol"))
-        except ValueError:
-            symbol_i = 0
-        state = _set_state_at(obs, set_id, symbol_i, n_symbols, n_sets)
+        state = _set_state_at(env, set_id, symbol, day_i, step_i)
         if state is None:
             a0: int | str = ""
             a1: int | str = ""
@@ -217,7 +219,7 @@ def weigh_and_cut_loser(
         if queues[key]:
             pnl = queues[key].popleft()
         path_ata, path_bars = _path_against_then_align(
-            _trade_path_states(env, batch, step_i, set_id, symbol_i, symbol)
+            _trade_path_states(env, batch, step_i, set_id, symbol, day_i)
         )
         opens.append(
             {
@@ -432,7 +434,7 @@ def rollout_day(
 
 def run_day(env: GoalPortfolioEnv, policy: MaskedPolicy, rng: np.random.Generator, day_i: int, epoch: int = 0) -> dict:
     batch, info = rollout_day(env, policy, rng, day_i, epoch, live=True)
-    policy.update(batch, env=env, epoch=epoch, day=info.get("day"))
+    policy.update(batch, env=env, epoch=epoch, day=info.get("day"), day_i=day_i)
     return info
 
 
@@ -744,7 +746,7 @@ def run_learn(args) -> None:
         else:
             env.goal_streak = 0
         info["goal_streak"] = env.goal_streak
-        policy.update(batch, env=env, epoch=epoch, day=info.get("day"))
+        policy.update(batch, env=env, epoch=epoch, day=info.get("day"), day_i=day_i)
         env.hud = {
             "mode": "learn",
             "goal_line_pct": 100.0 * LADDER_GOAL_PCT,
@@ -754,7 +756,7 @@ def run_learn(args) -> None:
             "result": "learn",
         }
         closed = info.get("closed_trades") or []
-        stamp, weigh_rows = weigh_and_cut_loser(env, batch, closed)
+        stamp, weigh_rows = weigh_and_cut_loser(env, batch, closed, day_i)
         trade_n += len(closed)
         trade_wins += sum(1 for t in closed if float(t.get("pnl", 0.0)) > 0)
         day_n = len(rows) + 1

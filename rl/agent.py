@@ -144,14 +144,14 @@ class MaskedPolicy:
                 rets[t] = run
         return rets
 
-    def update(self, batch: list[dict], env=None, epoch=None, day=None) -> dict[str, float]:
+    def update(self, batch: list[dict], env=None, epoch=None, day=None, day_i=None) -> dict[str, float]:
         """One REINFORCE step on a finished episode."""
         rets = self.assign_trade_credit(batch)
-        self._log_open_gt_path_dig(batch, rets, env, epoch, day)
+        self._log_open_gt_path_dig(batch, rets, env, epoch, day, day_i)
         step_tags = [None] * len(batch)
         if env is not None:
             try:
-                step_tags = step_path_tags(env, batch)
+                step_tags = step_path_tags(env, batch, day_i)
             except Exception:
                 step_tags = [None] * len(batch)
 
@@ -206,18 +206,19 @@ class MaskedPolicy:
         return {"ret_mean": float(np.mean(rets)), "adv_mean": float(np.mean(rets))}
 
     def _log_open_gt_path_dig(
-        self, batch: list[dict], rets: np.ndarray, env, epoch, day
+        self, batch: list[dict], rets: np.ndarray, env, epoch, day, day_i=None
     ) -> None:
         """Eyes OPEN sidecar after assign_trade_credit. Not climb. Not obs."""
         if env is None:
             return
         if day is None:
             try:
-                day = str(env.days[int(env.day_i)][0])
+                idx = int(env.day_i if day_i is None else day_i)
+                day = str(env.days[idx][0])
             except Exception:
                 day = None
         try:
-            rows = open_sidecar_meta(env, batch)
+            rows = open_sidecar_meta(env, batch, day_i)
         except Exception:
             return
         try:

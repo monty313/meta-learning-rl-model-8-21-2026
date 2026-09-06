@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from rl.config import SETS
-
 # Must match rl.goal_env Eyes camera packing. Do not import goal_env here —
 # that pulls pandas into MaskedPolicy.update().
 OBS_HEAD = 8
@@ -26,12 +24,13 @@ PATH_AGAINST_THEN_ALIGN = PATH_B
 
 
 def camera_layout(n_symbols: int, n_sets: int) -> dict[str, int]:
-    """Eyes e629c0b camera offsets. Old 112-wide obs ends at the book start."""
+    """Eyes camera offsets. Book / 5m / think are unchanged if doctrine +8
+    is appended after think (266→274). Path tags do not read think slots."""
     book = OBS_HEAD + n_symbols * n_sets * OBS_SET_OLD
     five = book + OBS_BOOK
     think = five + n_symbols * OBS_5M
     total = think + n_symbols * n_sets * OBS_SET_NEW
-    return {"book": book, "five": five, "think": think, "total": total}
+    return {"book": book, "five": five, "think": think, "total": total, "doctrine": total}
 
 
 def as_obs(obs):
@@ -40,21 +39,43 @@ def as_obs(obs):
     return np.asarray(obs, dtype=np.float64).reshape(-1)
 
 
+def _day_start(env, day_i: int | None) -> int | None:
+    try:
+        if day_i is None:
+            day_i = int(getattr(env, "day_i", 0))
+        else:
+            day_i = int(day_i)
+        days = env.days
+        if day_i < 0 or day_i >= len(days):
+            return None
+        return int(days[day_i][1])
+    except (TypeError, ValueError, AttributeError, IndexError):
+        return None
+
+
 def set_state_at(
-    obs, set_id: int, symbol_i: int, n_symbols: int, n_sets: int
+    env,
+    set_id: int,
+    symbol: str,
+    day_i: int | None,
+    step_k: int,
 ) -> tuple[float, float, float, float] | None:
-    """Watch-vs-Anchor one-hot from _set_state cameras. None if pre-camera obs."""
-    vec = as_obs(obs)
-    lay = camera_layout(n_symbols, n_sets)
-    if vec is None or vec.size < lay["total"]:
+    """Watch-vs-Anchor from env._set_state(book, day_start+step). Not from obs."""
+    start = _day_start(env, day_i)
+    if start is None:
         return None
     try:
-        set_i = list(SETS).index(int(set_id))
-    except (TypeError, ValueError):
+        book = env._book(symbol, int(set_id))
+    except (TypeError, ValueError, AttributeError):
         return None
-    start = lay["think"] + (symbol_i * n_sets + set_i) * OBS_SET_NEW
-    chunk = vec[start + (OBS_SET_NEW - OBS_STATE) : start + OBS_SET_NEW]
-    if chunk.size < OBS_STATE:
+    if book is None:
+        return None
+    try:
+        master_i = start + int(step_k)
+        chunk = env._set_state(book, master_i)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if chunk is None or len(chunk) < OBS_STATE:
         return None
     return (float(chunk[0]), float(chunk[1]), float(chunk[2]), float(chunk[3]))
 
@@ -105,16 +126,14 @@ def trade_path_states(
     batch: list,
     start_i: int,
     set_id: int,
-    symbol_i: int,
     symbol: str,
+    day_i: int | None = None,
 ) -> list[tuple[float, float, float, float] | None]:
-    """Per-bar _set_state cameras from open through the close action or EOD flatten."""
-    n_symbols = int(env.n_symbols)
-    n_sets = int(env.n_sets)
+    """Per-bar env._set_state(book, day_start+step) from open through close / EOD."""
     states: list[tuple[float, float, float, float] | None] = []
     for step_i in range(start_i, len(batch)):
         step = batch[step_i]
-        states.append(set_state_at(step.get("obs"), set_id, symbol_i, n_symbols, n_sets))
+        states.append(set_state_at(env, set_id, symbol, day_i, step_i))
         if step_i == start_i:
             continue
         try:
@@ -182,13 +201,11 @@ def _open_spec(env, step) -> dict | None:
     return spec
 
 
-def open_sidecar_meta(env, batch: list) -> list[dict]:
+def open_sidecar_meta(env, batch: list, day_i: int | None = None) -> list[dict]:
     """Per-open Eyes fields. Logging only — does not write reward, obs, or G_t."""
     rows: list[dict] = []
     if env is None:
         return rows
-    n_symbols = int(getattr(env, "n_symbols", 1) or 1)
-    n_sets = int(getattr(env, "n_sets", 1) or 1)
     for step_i, step in enumerate(batch):
         spec = _open_spec(env, step)
         if spec is None:
@@ -198,13 +215,9 @@ def open_sidecar_meta(env, batch: list) -> list[dict]:
             set_id = int(spec.get("set_id", 0))
         except (TypeError, ValueError):
             continue
-        try:
-            symbol_i = env.symbols.index(spec.get("symbol"))
-        except (ValueError, AttributeError):
-            symbol_i = 0
-        states = trade_path_states(env, batch, step_i, set_id, symbol_i, symbol)
+        states = trade_path_states(env, batch, step_i, set_id, symbol, day_i)
         ata, bars = path_against_then_align(states)
-        bits = state_onehot(set_state_at(step.get("obs"), set_id, symbol_i, n_symbols, n_sets))
+        bits = state_onehot(set_state_at(env, set_id, symbol, day_i, step_i))
         if bits is None:
             state_align: int | None = None
             state_against: int | None = None
@@ -235,7 +248,7 @@ def open_sidecar_meta(env, batch: list) -> list[dict]:
     return rows
 
 
-def step_path_tags(env, batch: list) -> list[str | None]:
+def step_path_tags(env, batch: list, day_i: int | None = None) -> list[str | None]:
     """Per-step path tags for the day dig split. Does not mutate batch."""
     tags: list[str | None] = [None] * len(batch)
     if env is None:
@@ -249,11 +262,7 @@ def step_path_tags(env, batch: list) -> list[str | None]:
             set_id = int(spec.get("set_id", 0))
         except (TypeError, ValueError):
             continue
-        try:
-            symbol_i = env.symbols.index(spec.get("symbol"))
-        except (ValueError, AttributeError):
-            symbol_i = 0
-        states = trade_path_states(env, batch, step_i, set_id, symbol_i, symbol)
+        states = trade_path_states(env, batch, step_i, set_id, symbol, day_i)
         tag = path_bucket(states)
         if tag is None:
             continue
@@ -262,8 +271,8 @@ def step_path_tags(env, batch: list) -> list[str | None]:
     return tags
 
 
-def attach_path_tags(env, batch: list) -> None:
+def attach_path_tags(env, batch: list, day_i: int | None = None) -> None:
     """Optional stamp. Logging only — does not write reward or G_t."""
-    for j, tag in enumerate(step_path_tags(env, batch)):
+    for j, tag in enumerate(step_path_tags(env, batch, day_i)):
         if tag is not None:
             batch[j]["path_tag"] = tag

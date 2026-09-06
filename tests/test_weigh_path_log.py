@@ -65,6 +65,35 @@ ALIGN = (1.0, 0.0, 0.0, 0.0)
 AGAINST = (0.0, 1.0, 0.0, 0.0)
 
 
+def _paint(env: GoalPortfolioEnv, set_id: int, bar_i: int, kind: str) -> None:
+    """Drive env._set_state via book series. Do not poke obs one-hots."""
+    book = env.books["US30"][set_id]
+    if kind == "ALIGN":
+        for layer in ("fast", "mid", "slow"):
+            book[f"{layer}_close"][bar_i] = 100.01
+            book[f"{layer}_bb200_mid"][bar_i] = 100.0
+            book[f"{layer}_bb20_mid"][bar_i] = 100.0
+            book[f"{layer}_cci10"][bar_i] = 20.0
+            book[f"{layer}_cci100"][bar_i] = 15.0
+        return
+    if kind == "AGAINST":
+        for layer in ("mid", "slow"):
+            book[f"{layer}_close"][bar_i] = 100.01
+            book[f"{layer}_bb200_mid"][bar_i] = 100.0
+            book[f"{layer}_bb20_mid"][bar_i] = 100.0
+            book[f"{layer}_cci10"][bar_i] = 20.0
+            book[f"{layer}_cci100"][bar_i] = 15.0
+        book["fast_close"][bar_i] = 99.99
+        book["fast_bb200_mid"][bar_i] = 100.0
+        book["fast_bb20_mid"][bar_i] = 100.0
+        book["fast_cci10"][bar_i] = -20.0
+        book["fast_cci100"][bar_i] = -15.0
+        return
+    for layer in ("fast", "mid", "slow"):
+        for col in ("close", "bb200_mid", "bb20_mid", "cci10", "cci100"):
+            book[f"{layer}_{col}"][bar_i] = np.nan
+
+
 def _open_action(env: GoalPortfolioEnv, set_id: int = 1, side: int = 1) -> int:
     for action in range(env.n_actions):
         spec = env.decode(action)
@@ -102,14 +131,19 @@ class WeighPathLogTests(unittest.TestCase):
         self.open_buy = _open_action(self.env, set_id=1, side=1)
 
     def test_against_then_align_path(self) -> None:
+        _paint(self.env, 1, 0, "AGAINST")
+        _paint(self.env, 1, 1, "AGAINST")
+        _paint(self.env, 1, 2, "ALIGN")
+        _paint(self.env, 1, 3, "ALIGN")
+        lie = _obs_with_state(self.env, 1, ALIGN)
         batch = [
-            _step(self.env, _obs_with_state(self.env, 1, AGAINST), self.open_buy),
-            _step(self.env, _obs_with_state(self.env, 1, AGAINST), WAIT),
-            _step(self.env, _obs_with_state(self.env, 1, ALIGN), WAIT),
-            _step(self.env, _obs_with_state(self.env, 1, ALIGN), CLOSE_ALL),
+            _step(self.env, lie, self.open_buy),
+            _step(self.env, lie, WAIT),
+            _step(self.env, lie, WAIT),
+            _step(self.env, lie, CLOSE_ALL),
         ]
         closed = [{"symbol": "US30", "set": 1, "side": "buy", "pnl": 1.25}]
-        _stamp, rows = weigh_and_cut_loser(self.env, batch, closed)
+        _stamp, rows = weigh_and_cut_loser(self.env, batch, closed, day_i=0)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["state_against"], 1)
         self.assertEqual(rows[0]["state_align"], 0)
@@ -118,12 +152,16 @@ class WeighPathLogTests(unittest.TestCase):
         self.assertEqual(int(rows[0]["bars_against"]), 2)
 
     def test_align_the_whole_way(self) -> None:
+        _paint(self.env, 1, 0, "ALIGN")
+        _paint(self.env, 1, 1, "ALIGN")
+        _paint(self.env, 1, 2, "ALIGN")
+        lie = _obs_with_state(self.env, 1, AGAINST)
         batch = [
-            _step(self.env, _obs_with_state(self.env, 1, ALIGN), self.open_buy),
-            _step(self.env, _obs_with_state(self.env, 1, ALIGN), WAIT),
-            _step(self.env, _obs_with_state(self.env, 1, ALIGN), CLOSE_ALL),
+            _step(self.env, lie, self.open_buy),
+            _step(self.env, lie, WAIT),
+            _step(self.env, lie, CLOSE_ALL),
         ]
-        _stamp, rows = weigh_and_cut_loser(self.env, batch, [])
+        _stamp, rows = weigh_and_cut_loser(self.env, batch, [], day_i=0)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["state_align"], 1)
         self.assertEqual(rows[0]["against_then_align"], 0)
@@ -136,7 +174,7 @@ class WeighPathLogTests(unittest.TestCase):
             _step(self.env, None, WAIT),
             {"obs": None, "mask": None, "action": CLOSE_ALL, "reward": 0.0},
         ]
-        _stamp, rows = weigh_and_cut_loser(self.env, batch, [])
+        _stamp, rows = weigh_and_cut_loser(self.env, batch, [], day_i=99)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["state_align"], "")
         self.assertEqual(rows[0]["state_against"], "")
@@ -144,12 +182,15 @@ class WeighPathLogTests(unittest.TestCase):
         self.assertEqual(rows[0]["bars_against"], "")
 
     def test_path_stops_at_close(self) -> None:
+        _paint(self.env, 1, 0, "AGAINST")
+        _paint(self.env, 1, 1, "ALIGN")
+        _paint(self.env, 1, 2, "AGAINST")
         batch = [
-            _step(self.env, _obs_with_state(self.env, 1, AGAINST), self.open_buy),
+            _step(self.env, _obs_with_state(self.env, 1, ALIGN), self.open_buy),
             _step(self.env, _obs_with_state(self.env, 1, ALIGN), CLOSE_ALL),
-            _step(self.env, _obs_with_state(self.env, 1, AGAINST), WAIT),
+            _step(self.env, _obs_with_state(self.env, 1, ALIGN), WAIT),
         ]
-        _stamp, rows = weigh_and_cut_loser(self.env, batch, [])
+        _stamp, rows = weigh_and_cut_loser(self.env, batch, [], day_i=0)
         self.assertEqual(rows[0]["against_then_align"], 1)
         self.assertEqual(rows[0]["bars_against"], 1)
 
