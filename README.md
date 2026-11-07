@@ -1,39 +1,67 @@
-# meta-learn RL model MASK 8/20/26
+# meta-learning-rl-model-8-21-2026
 
-Teach an RL trading bot to generalize across timeframe groups with domain randomization.
+## Project mission
+Develop and operate a trading/market intelligence system focused on meta learning rl model 8 21 2026.
 
-## Timeframe groups
+## What this repository currently contains
+Top-level structure:
+- `.gitignore` (file)
+- `BOT_NOT_ALLOWED.md` (file)
+- `download_data.py` (file)
+- `GROK_HANDOFF.md` (file)
+- `HANDOFF_IRAC.md` (file)
+- `MASKS.md` (file)
+- `README.md` (file)
+- `requirements.txt` (file)
+- `rl` (dir)
+- `run_goal.py` (file)
+- `run_quick.py` (file)
+- `serve_goal.py` (file)
+- `TEAM_STATUS.md` (file)
+- `tests` (dir)
 
-| Group | FAST | MIDDLE | SLOW |
-| ----- | ---- | ------ | ---- |
-| A     | 1m   | 15m    | 30m  |
-| B     | 5m   | 30m    | 1h   |
-| C     | 15m  | 1h     | 4h   |
-| D     | 30m  | 4h     | 1d   |
+Primary languages/tooling detected: Python (22), Markdown (6)
 
-The full fence is in `BOT_NOT_ALLOWED.md`. If a rule is not in that file, it is not a lock.
+Likely key implementation files:
+- `README.md`
 
-## Quick train (see how it learns)
+## Quickstart (operator + LLM friendly)
+Use this sequence first, then adapt to repo-specific details.
 
-Price files go in `data/` (already downloaded from Drive).
+1. Clone and enter repo:
+   ```bash
+   git clone https://github.com/monty313/meta-learning-rl-model-8-21-2026.git
+   cd meta-learning-rl-model-8-21-2026
+   ```
+2. Setup environment/dependencies:
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+3. Run locally:
+   ```bash
+   python main.py  # adjust to project entrypoint
+   ```
+4. Validate changes:
+   ```bash
+   pytest -q
+   ```
 
-```
-python download_data.py
-python run_quick.py
-```
+## Operating intent (CEO-mode guide for future LLMs)
+When continuing this project, optimize for business outcome first:
 
-Pictures open here: `runs/quick/report.html`
+- Preserve or improve strategy quality, reliability, and reproducibility.
+- Prefer small, testable, reversible changes over broad rewrites.
+- Keep docs synchronized with code behavior.
+- Add explicit assumptions, constraints, and success criteria in every major change.
 
-Goal run (3% / day, risk -2.5%, many symbols, resume anytime):
+## Delivery checklist
+- [ ] Environment setup is deterministic.
+- [ ] Primary run path is documented and works.
+- [ ] Validation/test path is documented and works.
+- [ ] Key risks and TODOs are tracked in the handoff file.
 
-```
-python run_goal.py
-python run_goal.py --resume
-```
-
-Live page (intra-day + reward sliders): http://127.0.0.1:8766/live.html
-
-```
-python serve_goal.py
-python run_goal.py --resume
-```
+## Branch and release notes
+- Default branch: `main`
+- Keep PRs focused and attach proof-of-run or proof-of-test for behavior changes.
