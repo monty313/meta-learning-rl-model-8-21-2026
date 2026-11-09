@@ -7,12 +7,133 @@ from pathlib import Path
 
 import numpy as np
 
-from rl.config import HOLD, INITIAL_BALANCE, LADDER_GOAL_PCT
+from rl.config import HOLD, INITIAL_BALANCE, LADDER_GOAL_PCT, SETS, SIZE_FRACS
+
+# Eyes camera layout (same numbers as rl/goal_env.py). Copied so agent
+# does not import goal_env / pandas. Used only to read path A/B at open.
+_OBS_HEAD = 8
+_OBS_SET_OLD = 26
+_OBS_BOOK = 8
+_OBS_5M = 10
+_OBS_STATE = 4
+_OBS_SET_NEW = 34
 
 # _obs header is sin, cos, goal_frac, ... (Eyes cameras append after this).
 _GOAL_FRAC_OBS = 2
 # Learn locks 2.5% of $10k. obs[2] is marked/goal_cash; scale back to dollars.
 _GOAL_CASH = INITIAL_BALANCE * LADDER_GOAL_PCT
+
+# Path-weight on closed_trade_pnl climb (Tier 1). Not day/streak juice.
+# Score weigh.csv: state_align = _set_state[0], state_against = _set_state[1] at open.
+# A = align-at-open continuation: ×1.0
+# B = against-at-open that later wins (stretch cash > 0): ×1.5  (against→align recovery)
+# B that still loses: ×1.0  (do not boost dying against)
+# Deep / flip / missing cameras: ×1.0 (untagged).
+_PATH_A = 1.0
+_PATH_B_WIN = 1.5
+_PATH_B_LOSS = 1.0
+
+
+def _n_symbols_from_obs(obs_size: int) -> int | None:
+    """Infer n_symbols from Eyes camera width. None if pre-camera / unknown."""
+    n_sets = len(SETS)
+    per = n_sets * _OBS_SET_OLD + _OBS_5M + n_sets * _OBS_SET_NEW
+    rem = int(obs_size) - _OBS_HEAD - _OBS_BOOK
+    if per <= 0 or rem <= 0 or rem % per != 0:
+        return None
+    n_symbols = rem // per
+    return n_symbols if n_symbols > 0 else None
+
+
+def _open_sym_set(action: int, n_symbols: int) -> tuple[int, int] | None:
+    """(symbol_i, set_i) for an open action. Same packing as GoalPortfolioEnv.decode."""
+    n_sets = len(SETS)
+    n_sizes = len(SIZE_FRACS)
+    open_start = 2 + int(n_symbols)
+    if int(action) < open_start:
+        return None
+    raw = int(action) - open_start
+    raw //= n_sizes
+    raw //= 2
+    set_i = raw % n_sets
+    symbol_i = raw // n_sets
+    if not (0 <= symbol_i < n_symbols):
+        return None
+    return symbol_i, set_i
+
+
+def _set_state_cameras(
+    obs: np.ndarray, symbol_i: int, set_i: int, n_symbols: int
+) -> tuple[float, float, float, float] | None:
+    """Watch-vs-Anchor one-hot from Eyes _set_state cameras. Same read as Score weigh."""
+    n_sets = len(SETS)
+    vec = np.asarray(obs, dtype=np.float64).reshape(-1)
+    think = _OBS_HEAD + n_symbols * n_sets * _OBS_SET_OLD + _OBS_BOOK + n_symbols * _OBS_5M
+    total = think + n_symbols * n_sets * _OBS_SET_NEW
+    if vec.size < total:
+        return None
+    start = think + (symbol_i * n_sets + set_i) * _OBS_SET_NEW
+    chunk = vec[start + (_OBS_SET_NEW - _OBS_STATE) : start + _OBS_SET_NEW]
+    if chunk.size < _OBS_STATE:
+        return None
+    return (float(chunk[0]), float(chunk[1]), float(chunk[2]), float(chunk[3]))
+
+
+def _path_against_at_open(step: dict) -> bool | None:
+    """True = B against-at-open, False = A align-at-open, None = not an A/B open."""
+    obs = step.get("obs")
+    if obs is None:
+        return None
+    vec = np.asarray(obs, dtype=np.float64).reshape(-1)
+    n_symbols = _n_symbols_from_obs(vec.size)
+    if n_symbols is None:
+        return None
+    decoded = _open_sym_set(int(step.get("action", 0)), n_symbols)
+    if decoded is None:
+        return None
+    state = _set_state_cameras(vec, decoded[0], decoded[1], n_symbols)
+    if state is None:
+        return None
+    align, against, _deep, _flip = state
+    if against >= 0.5:
+        return True
+    if align >= 0.5:
+        return False
+    return None
+
+
+def _is_open_action(step: dict) -> bool:
+    obs = step.get("obs")
+    if obs is None:
+        return False
+    n_symbols = _n_symbols_from_obs(np.asarray(obs).reshape(-1).size)
+    if n_symbols is None:
+        return False
+    return _open_sym_set(int(step.get("action", 0)), n_symbols) is not None
+
+
+def _path_weight_cash(batch: list[dict], cash: np.ndarray) -> np.ndarray:
+    """Scale 9fd6d53 cash by path A/B. Segment = this open until the next open."""
+    n = len(batch)
+    if n == 0:
+        return cash
+    opens = [t for t in range(n) if _is_open_action(batch[t])]
+    if not opens:
+        return cash
+    out = cash.copy()
+    for i, t0 in enumerate(opens):
+        t1 = opens[i + 1] if i + 1 < len(opens) else n
+        against = _path_against_at_open(batch[t0])
+        if against is None:
+            continue
+        trade_cash = float(np.sum(cash[t0:t1]))
+        if against:
+            mult = _PATH_B_WIN if trade_cash > 0.0 else _PATH_B_LOSS
+        else:
+            mult = _PATH_A
+        if mult != 1.0:
+            out[t0:t1] *= mult
+    return out
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
@@ -70,6 +191,10 @@ class MaskedPolicy:
         recover that cash without extras. EOD flatten is mark-to-market
         neutral, so the last bar (no next obs) is 0 — the open already
         holds the trade's marked PnL via WAIT collapse in assign_trade_credit.
+
+        Path-weight (Tier 1) scales that same cash after recovery: A
+        align-at-open ×1.0; B against-at-open win ×1.5; B loss ×1.0.
+        Does not add day-hit / streak / +1000 into G_t.
         """
         n = len(batch)
         cash = np.zeros(n, dtype=np.float64)
@@ -80,7 +205,7 @@ class MaskedPolicy:
             nxt = float(batch[t + 1]["obs"][_GOAL_FRAC_OBS])
             cash[t] = (nxt - prev) * _GOAL_CASH
             prev = nxt
-        return cash
+        return _path_weight_cash(batch, cash)
 
     def assign_trade_credit(self, batch: list[dict], gamma: float = 0.99) -> np.ndarray:
         """Who feels the cash: the open/close, not EOD flatten/wait.
