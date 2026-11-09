@@ -17,6 +17,7 @@ CLOSE_ALL = 1
 
 # Head + per-set lock-line eyes stay first so grow_obs can pad a 112-dim npz.
 # Appended cameras: A book, B 5m tests, C THINKING per set / TF. Not lock bits.
+# OBS_STATE slots stay in the vector (dim 266) but `_obs` writes zeros there.
 OBS_HEAD = 8
 OBS_SET_OLD = 26
 OBS_BOOK = 8
@@ -568,7 +569,9 @@ class GoalPortfolioEnv:
         parts: list[float] = []
         for layer in ("fast", "mid", "slow"):
             parts.extend(self._tf_think_eyes(book, layer, i, _tf_bars(set_id, layer)))
-        parts.extend(self._set_state(book, i))
+        # Keep `_set_state` for the consume / weigh log. Do not show the
+        # four-way one-hots to the actor — Watch==Anchor is a copyable button.
+        parts.extend([0.0] * OBS_STATE)
         return parts
 
     def _obs(self) -> np.ndarray:

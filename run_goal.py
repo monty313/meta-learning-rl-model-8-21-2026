@@ -19,7 +19,6 @@ from rl.config import (
     LADDER_GOAL_PCT,
     LADDER_RISK_START,
     LADDER_STUCK_TRIES,
-    SETS,
 )
 from rl.goal_env import (
     OBS_5M,
@@ -107,20 +106,21 @@ def _as_obs(obs) -> np.ndarray | None:
 
 
 def _set_state_at(
-    obs, set_id: int, symbol_i: int, n_symbols: int, n_sets: int
+    env: GoalPortfolioEnv,
+    set_id: int,
+    symbol: str,
+    day_i: int,
+    step_k: int,
 ) -> tuple[float, float, float, float] | None:
-    """Watch-vs-Anchor one-hot from _set_state cameras. None if pre-camera obs."""
-    vec = _as_obs(obs)
-    lay = _camera_layout(n_symbols, n_sets)
-    if vec is None or vec.size < lay["total"]:
+    """Watch-vs-Anchor one-hot from `_set_state` at the open bar. Not from obs."""
+    if day_i < 0 or day_i >= len(env.days):
         return None
-    try:
-        set_i = list(SETS).index(int(set_id))
-    except (TypeError, ValueError):
+    _day, start, _end = env.days[day_i]
+    book = env._book(symbol, set_id)
+    if book is None:
         return None
-    start = lay["think"] + (symbol_i * n_sets + set_i) * OBS_SET_NEW
-    chunk = vec[start + (OBS_SET_NEW - OBS_STATE) : start + OBS_SET_NEW]
-    if chunk.size < OBS_STATE:
+    chunk = env._set_state(book, start + step_k)
+    if len(chunk) < OBS_STATE:
         return None
     return (float(chunk[0]), float(chunk[1]), float(chunk[2]), float(chunk[3]))
 
@@ -160,16 +160,18 @@ def _close_pnl_queues(closed: list) -> dict:
 
 
 def weigh_and_cut_loser(
-    env: GoalPortfolioEnv, batch: list, closed: list
+    env: GoalPortfolioEnv, batch: list, closed: list, day_i: int | None = None
 ) -> tuple[dict, list[dict]]:
     """Logging only. Reads batch obs/mask/action. Does not write reward."""
     n_symbols = int(env.n_symbols)
     n_sets = int(env.n_sets)
+    if day_i is None:
+        day_i = int(env.day_i)
     queues = _close_pnl_queues(closed)
     opens: list[dict] = []
     cut_loser = 0
     against = align = deep = flip = buy = sell = 0
-    for step in batch:
+    for step_k, step in enumerate(batch):
         obs = step.get("obs")
         mask = step.get("mask")
         action = int(step.get("action", 0))
@@ -183,11 +185,7 @@ def weigh_and_cut_loser(
             continue
         side = "buy" if int(spec.get("side", 0)) > 0 else "sell"
         set_id = int(spec.get("set_id", 0))
-        try:
-            symbol_i = env.symbols.index(spec.get("symbol"))
-        except ValueError:
-            symbol_i = 0
-        state = _set_state_at(obs, set_id, symbol_i, n_symbols, n_sets)
+        state = _set_state_at(env, set_id, str(spec.get("symbol", "")), day_i, step_k)
         if state is None:
             a0: int | str = ""
             a1: int | str = ""
@@ -739,7 +737,7 @@ def run_learn(args) -> None:
             "result": "learn",
         }
         closed = info.get("closed_trades") or []
-        stamp, weigh_rows = weigh_and_cut_loser(env, batch, closed)
+        stamp, weigh_rows = weigh_and_cut_loser(env, batch, closed, day_i)
         trade_n += len(closed)
         trade_wins += sum(1 for t in closed if float(t.get("pnl", 0.0)) > 0)
         day_n = len(rows) + 1
