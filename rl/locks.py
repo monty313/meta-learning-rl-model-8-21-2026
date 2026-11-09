@@ -8,6 +8,9 @@ import numpy as np
 
 from rl.config import BUY, HOLD, LOCK3_BUY_LEVEL, LOCK3_SELL_LEVEL, SELL
 
+LOCK9_UP_LEVEL = 100.0
+LOCK9_DN_LEVEL = -100.0
+
 
 def _one_sell(cci: float, sma: float, level: float) -> bool:
     return cci > sma and cci > level
@@ -15,6 +18,92 @@ def _one_sell(cci: float, sma: float, level: float) -> bool:
 
 def _one_buy(cci: float, sma: float, level: float) -> bool:
     return cci < sma and cci < level
+
+
+def one_above(cci: float, sma: float) -> bool:
+    """L9: that CCI vs its applied SMA(1) shift +2 and vs +100."""
+    return _one_sell(cci, sma, LOCK9_UP_LEVEL)
+
+
+def one_below(cci: float, sma: float) -> bool:
+    """L9: that CCI vs its applied SMA(1) shift +2 and vs −100."""
+    return _one_buy(cci, sma, LOCK9_DN_LEVEL)
+
+
+def wait_blocked_5m_cci(
+    cci30: float,
+    sma30: float,
+    cci100: float,
+    sma100: float,
+) -> bool:
+    """L9 5m: CCI 30 and CCI 100 vs each's applied SMA(1) shift +2 and ±100."""
+    vals = (cci30, sma30, cci100, sma100)
+    if not all(np.isfinite(v) for v in vals):
+        return False
+    fire_up = one_above(cci30, sma30) and one_above(cci100, sma100)
+    fire_dn = one_below(cci30, sma30) and one_below(cci100, sma100)
+    return bool(fire_up or fire_dn)
+
+
+def apply_lock9_wait(mask: np.ndarray, fire: bool) -> np.ndarray:
+    """WAIT (index 0) is illegal only if a wait-lock fired and some other action remains."""
+    out = np.array(mask, copy=True, dtype=np.bool_)
+    if fire and out.size > 1 and bool(np.any(out[1:])):
+        out[0] = False
+    return out
+
+
+def _l9_finite(cci30: float, sma30: float, cci100: float, sma100: float) -> bool:
+    return all(np.isfinite(v) for v in (cci30, sma30, cci100, sma100))
+
+
+def l9_1m_sides(
+    cci30: float,
+    sma30: float,
+    cci100: float,
+    sma100: float,
+) -> tuple[bool, bool]:
+    """L9 1m: CCI 30 and CCI 100 vs each's applied SMA(1) shift +2. No level."""
+    if not _l9_finite(cci30, sma30, cci100, sma100):
+        return False, False
+    up = bool((cci30 > sma30) and (cci100 > sma100))
+    dn = bool((cci30 < sma30) and (cci100 < sma100))
+    return up, dn
+
+
+def l9_15m_sides(
+    cci30: float,
+    sma30: float,
+    cci100: float,
+    sma100: float,
+) -> tuple[bool, bool]:
+    """L9 15m: CCI 30 and CCI 100 vs each's applied SMA(1) shift +2 and ±50."""
+    if not _l9_finite(cci30, sma30, cci100, sma100):
+        return False, False
+    up = bool(
+        _one_sell(cci30, sma30, LOCK3_SELL_LEVEL)
+        and _one_sell(cci100, sma100, LOCK3_SELL_LEVEL)
+    )
+    dn = bool(
+        _one_buy(cci30, sma30, LOCK3_BUY_LEVEL) and _one_buy(cci100, sma100, LOCK3_BUY_LEVEL)
+    )
+    return up, dn
+
+
+def wait_blocked_1m_15m_pair(
+    c1_30: float,
+    s1_30: float,
+    c1_100: float,
+    s1_100: float,
+    c15_30: float,
+    s15_30: float,
+    c15_100: float,
+    s15_100: float,
+) -> bool:
+    """L9 1m+15m AND pair. Each CCI vs its applied SMA(1) shift +2. Alone is off."""
+    up1, dn1 = l9_1m_sides(c1_30, s1_30, c1_100, s1_100)
+    up15, dn15 = l9_15m_sides(c15_30, s15_30, c15_100, s15_100)
+    return bool((up1 and up15) or (dn1 and dn15))
 
 
 def close_blocked_5m(side: int, now: float, ago2: float) -> bool:
