@@ -14,6 +14,8 @@ Sets:
 
 Applied SMA on a CCI or high/low = SMA(1) shift +4 (the value from 4 bars ago).
 
+1m +2 = i-2. 5m +2 = i-10. 15m +2 = i-30.
+
 ---
 
 ## LOCK 1 — Set 1 FAST (1m) Bollinger mids
@@ -101,3 +103,57 @@ Both CCIs must pass. If one fails, this lock is off.
 
 - CCI 10 > 0 **and** CCI 100 > 0 → **no sell**
 - CCI 10 < 0 **and** CCI 100 < 0 → **no buy**
+
+---
+
+## LOCK 9 — wait (5m alone, or 1m AND 15m)
+
+One lock. `L9_fire = 5m_clause OR pair_up OR pair_dn`.
+If it fires **and** `A_legal` without wait is non-empty → wait illegal.
+If applying L9 would empty `A_legal`, L9 is off and wait stays.
+L9 does not block buy, sell, or close. L9 does not invert.
+Mark labeled sides “for buys” / “for sells”; both still only mask wait.
+
+Every CCI in this lock is vs **its applied SMA(1) shift +2**. Both CCI 30 and CCI 100 must pass on that chart. One fail = that chart is off.
+
+**5m — Set 2 FAST** (`i-10`). Own clause.
+
+```
+fire_up = CCI 30 > its applied SMA(1) shift +2 and CCI 30 > +100
+          and CCI 100 > its applied SMA(1) shift +2 and CCI 100 > +100
+fire_dn = CCI 30 < its applied SMA(1) shift +2 and CCI 30 < −100
+          and CCI 100 < its applied SMA(1) shift +2 and CCI 100 < −100
+5m_clause = fire_up or fire_dn
+```
+
+**1m+15m pair (AND).** 1m alone or 15m alone does **not** fire wait.
+
+1m Set 1 FAST (`i-2`), no level:
+
+```
+1m_up = CCI 30 > its applied SMA(1) shift +2
+        and CCI 100 > its applied SMA(1) shift +2
+1m_dn = CCI 30 < its applied SMA(1) shift +2
+        and CCI 100 < its applied SMA(1) shift +2
+```
+
+15m Set 3 FAST (`i-30`):
+
+```
+15m_up = CCI 30 > its applied SMA(1) shift +2 and CCI 30 > +50
+         and CCI 100 > its applied SMA(1) shift +2 and CCI 100 > +50
+15m_dn = CCI 30 < its applied SMA(1) shift +2 and CCI 30 < −50
+         and CCI 100 < its applied SMA(1) shift +2 and CCI 100 < −50
+```
+
+```
+pair_up = 1m_up AND 15m_up
+pair_dn = 1m_dn AND 15m_dn
+```
+
+If 1m or 15m is missing / equal / one-fail, that pair is off.
+
+Off per chart:
+- missing / not finite series
+- equal line (CCI == its applied SMA(1) shift +2)
+- one CCI failing its pair

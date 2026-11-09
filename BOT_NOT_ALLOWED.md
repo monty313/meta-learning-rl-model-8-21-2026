@@ -578,6 +578,436 @@ Mixed (one chart above, one below) → no lock.
 
 ---
 
+## Indicators for LOCK 6 (Set 2 / Group B)
+
+On FAST only. FAST for Set 2 is **5m**.
+
+This is a **close** lock.
+
+```
+now    = SMA(1)           = the 5m close
+ago2   = SMA(1) shift +2  = the 5m close from two 5m bars ago
+```
+
+If the two lines are equal, or 5m is not ready, this lock is off.
+
+---
+
+## LOCK 6 — Set 2 FAST (5m): SMA(1) vs SMA(1)+2 (close)
+
+**Status:** ON
+**Applies to:** Set 2 / Group B, FAST = 5m only
+**Action blocked:** CLOSE BUY or CLOSE SELL (see which side below)
+**Other actions:** wait stays open. End of day, daily goal, daily risk, lock flatten, and the 10% trade-risk cut can still close.
+**Other charts:** 30m and 1h are not in this lock
+
+This is one pair.
+CLOSE BUY is written first (as given).
+CLOSE SELL is the exact opposite.
+
+### 6A — CLOSE BUY locked (SMA now above SMA two bars ago)
+
+### Plain words
+
+On the 5m chart:
+if SMA(1) is above SMA(1)+2
+→ the bot must not close a buy.
+
+```
+   now    SMA(1)
+   ago2   SMA(1)+2
+                    CLOSE BUY LOCKED
+```
+
+### Check (do this in order)
+
+1. Are we on Set 2 FAST (5m)?
+2. Is 5m ready?
+3. Is SMA(1) > SMA(1)+2?
+4. If 1 and 2 and 3 are YES → **CLOSE BUY is illegal**
+
+### 6B — CLOSE SELL locked (SMA now below SMA two bars ago)  = opposite of 6A
+
+### Plain words
+
+On the 5m chart:
+if SMA(1) is below SMA(1)+2
+→ the bot must not close a sell.
+
+```
+   ago2   SMA(1)+2
+   now    SMA(1)
+                    CLOSE SELL LOCKED
+```
+
+### Check (do this in order)
+
+1. Are we on Set 2 FAST (5m)?
+2. Is 5m ready?
+3. Is SMA(1) < SMA(1)+2?
+4. If 1 and 2 and 3 are YES → **CLOSE SELL is illegal**
+
+### When this pair does NOT fire
+
+If the two lines are equal → no lock 6.
+If 5m is not ready → no lock 6.
+
+### What the bot must do when locked
+
+- 6A: do not close a buy
+- 6B: do not close a sell
+- Wait is still allowed
+- End of day, daily goal, daily risk, lock flatten, and the 10% trade-risk cut can still close
+
+---
+
+## Indicators for LOCK 7 (Set 2 / Group B)
+
+On FAST only. FAST for Set 2 is **5m**.
+
+This is a **close** lock.
+
+There are **two** indicators. Not four.
+
+```
+Indicator A     CCI 30     +  SMA applied to that CCI
+Indicator B     CCI 100    +  SMA applied to that CCI
+```
+
+On each CCI, the applied SMA is:
+
+- SMA period **1**
+- shift **+1**
+
+```
+A = CCI(30)   with   SMA(1) shift +1  on it
+B = CCI(100)  with   SMA(1) shift +1  on it
+```
+
+Shift +1 = the CCI from one 5m bar ago.
+
+Levels:
+
+```
++50   = close-buy side
+-50   = close-sell side
+```
+
+"Above +50" for one CCI means:
+the CCI is **above its applied SMA**
+AND
+the CCI is **above +50**.
+
+"Below -50" for one CCI means:
+the CCI is **below its applied SMA**
+AND
+the CCI is **below −50**.
+
+Lock 7 needs this on **CCI 30 and CCI 100 at the same time**.
+If one fails, this lock is off.
+
+---
+
+## LOCK 7 — Set 2 FAST (5m): CCI 30 and 100 vs SMA(1)+1 and +50 / −50 (close)
+
+**Status:** ON
+**Applies to:** Set 2 / Group B, FAST = 5m only
+**Action blocked:** CLOSE BUY or CLOSE SELL (see which side below)
+**Other charts:** 30m and 1h are not in this lock
+
+This is one pair.
+CLOSE BUY is written first (as given).
+CLOSE SELL is the exact opposite.
+
+### 7A — CLOSE BUY locked (A and B both above +50)
+
+### Plain words
+
+On the 5m chart:
+if CCI 30 is above its SMA **and** above +50
+AND
+CCI 100 is above its SMA **and** above +50
+→ the bot must not close a buy.
+
+```
+   A  CCI30  > SMA  and  > +50
+   B  CCI100 > SMA  and  > +50
+                    CLOSE BUY LOCKED
+```
+
+### Check (do this in order)
+
+1. Are we on Set 2 FAST (5m)?
+2. CCI 30 > its SMA **and** CCI 30 > +50?
+3. CCI 100 > its SMA **and** CCI 100 > +50?
+4. If 1 and 2 and 3 are YES → **CLOSE BUY is illegal**
+
+### 7B — CLOSE SELL locked (A and B both below −50)  = opposite of 7A
+
+### Plain words
+
+On the 5m chart:
+if CCI 30 is below its SMA **and** below −50
+AND
+CCI 100 is below its SMA **and** below −50
+→ the bot must not close a sell.
+
+```
+   A  CCI30  < SMA  and  < −50
+   B  CCI100 < SMA  and  < −50
+                    CLOSE SELL LOCKED
+```
+
+### Check (do this in order)
+
+1. Are we on Set 2 FAST (5m)?
+2. CCI 30 < its SMA **and** CCI 30 < −50?
+3. CCI 100 < its SMA **and** CCI 100 < −50?
+4. If 1 and 2 and 3 are YES → **CLOSE SELL is illegal**
+
+### When this pair does NOT fire
+
+If CCI 30 or CCI 100 fails its pair of checks → no lock 7.
+CCI above +50 but under its SMA → not a close-buy lock.
+CCI below −50 but over its SMA → not a close-sell lock.
+
+### What the bot must do when locked
+
+- 7A: do not close a buy
+- 7B: do not close a sell
+
+---
+
+## Indicators for LOCK 8 (Set 2 / Group B)
+
+On FAST only. FAST for Set 2 is **5m**.
+
+This is an **open** lock. Same family as locks 1–5.
+
+There are **two** indicators. No SMA.
+
+```
+A = CCI(10)
+B = CCI(100)
+```
+
+Zero line = **0**.
+
+Lock 8 needs this on **CCI 10 and CCI 100 at the same time**.
+If one fails, this lock is off.
+
+---
+
+## LOCK 8 — Set 2 FAST (5m): CCI 10 and 100 vs 0 (open)
+
+**Status:** ON
+**Applies to:** Set 2 / Group B, FAST = 5m only
+**Action blocked:** SELL or BUY (see which side below)
+**Other charts:** 30m and 1h are not in this lock
+
+This is one pair.
+SELL is written first (as given).
+BUY is the exact opposite.
+
+### 8A — SELL locked (A and B both above 0)
+
+### Plain words
+
+On the 5m chart:
+if CCI 10 is above 0
+AND
+CCI 100 is above 0
+→ the bot must not sell.
+
+```
+   A  CCI10  > 0
+   B  CCI100 > 0
+                    SELL LOCKED
+```
+
+### Check (do this in order)
+
+1. Are we on Set 2 FAST (5m)?
+2. CCI 10 > 0?
+3. CCI 100 > 0?
+4. If 1 and 2 and 3 are YES → **SELL is illegal**
+
+### 8B — BUY locked (A and B both below 0)  = opposite of 8A
+
+### Plain words
+
+On the 5m chart:
+if CCI 10 is below 0
+AND
+CCI 100 is below 0
+→ the bot must not buy.
+
+```
+   A  CCI10  < 0
+   B  CCI100 < 0
+                    BUY LOCKED
+```
+
+### Check (do this in order)
+
+1. Are we on Set 2 FAST (5m)?
+2. CCI 10 < 0?
+3. CCI 100 < 0?
+4. If 1 and 2 and 3 are YES → **BUY is illegal**
+
+### When this pair does NOT fire
+
+If CCI 10 or CCI 100 fails its check → no lock 8.
+
+### What the bot must do when locked
+
+- 8A: do not place a sell, do not add to a short
+- 8B: do not place a buy, do not add to a long
+- Do not “fade it” while both indicators are still on the locked side of 0
+- This lock does not close an open trade by itself
+
+---
+
+## Indicators for LOCK 9 (wait — 5m alone, or 1m AND 15m)
+
+This is **one wait mask**. Not a buy lock. Not a sell lock. Does not invert.
+
+Every CCI in this lock is vs **its applied SMA(1) shift +2**. Both CCI 30 and CCI 100 must pass on that chart. One fail = that chart is off.
+
+```
+L9_fire = 5m_clause OR pair_up OR pair_dn
+```
+
+5m is its own clause. It is not ANDed into the 1m+15m pair.
+
+```
+fire_up = CCI 30 > its applied SMA(1) shift +2 and CCI 30 > +100
+          and CCI 100 > its applied SMA(1) shift +2 and CCI 100 > +100
+fire_dn = CCI 30 < its applied SMA(1) shift +2 and CCI 30 < −100
+          and CCI 100 < its applied SMA(1) shift +2 and CCI 100 < −100
+5m_clause = fire_up or fire_dn
+```
+
+1m and 15m work together (AND across charts). 1m alone or 15m alone does **not** fire wait.
+
+1m Set 1 FAST (`i-2`), no level:
+
+```
+1m_up = CCI 30 > its applied SMA(1) shift +2
+        and CCI 100 > its applied SMA(1) shift +2
+1m_dn = CCI 30 < its applied SMA(1) shift +2
+        and CCI 100 < its applied SMA(1) shift +2
+```
+
+15m Set 3 FAST (`i-30`):
+
+```
+15m_up = CCI 30 > its applied SMA(1) shift +2 and CCI 30 > +50
+         and CCI 100 > its applied SMA(1) shift +2 and CCI 100 > +50
+15m_dn = CCI 30 < its applied SMA(1) shift +2 and CCI 30 < −50
+         and CCI 100 < its applied SMA(1) shift +2 and CCI 100 < −50
+```
+
+```
+pair_up = 1m_up AND 15m_up
+pair_dn = 1m_dn AND 15m_dn
+```
+
+Mark labeled sides “for buys” / “for sells”; both still only mask wait.
+
+If 1m or 15m is missing / equal / one-fail, that pair is off. 5m off does not kill the pair. Pair off does not kill 5m.
+
+Off per chart:
+- missing / not finite series
+- equal line (CCI == its applied SMA(1) shift +2)
+- one CCI failing its pair
+
+If applying L9 would empty `A_legal`, L9 is off and wait stays.
+
+---
+
+## LOCK 9 — Wait (5m alone, or 1m AND 15m)
+
+**Status:** ON
+**Applies to:** Set 2 FAST 5m as its own clause; Set 1 FAST 1m AND Set 3 FAST 15m as one pair
+**Action blocked:** WAIT
+**Other actions:** buy, sell, and close stay open. This lock does not invert. Not a buy lock. Not a sell lock.
+
+### Plain words
+
+If it fires **and** `A_legal` without wait is non-empty → wait illegal.
+If applying L9 would empty `A_legal`, L9 is off and wait stays.
+
+### 5m clause — Set 2 FAST (`i-10`, own clause)
+
+```
+fire_up = CCI 30 > its applied SMA(1) shift +2 and CCI 30 > +100
+          and CCI 100 > its applied SMA(1) shift +2 and CCI 100 > +100
+fire_dn = CCI 30 < its applied SMA(1) shift +2 and CCI 30 < −100
+          and CCI 100 < its applied SMA(1) shift +2 and CCI 100 < −100
+5m_clause = fire_up or fire_dn
+                    WAIT LOCKED
+```
+
+5m is not ANDed into the pair. Pair off does not kill 5m.
+
+### pair_up — 1m_up AND 15m_up  (“for buys”, wait only)
+
+```
+1m_up = CCI 30 > its applied SMA(1) shift +2
+        and CCI 100 > its applied SMA(1) shift +2
+15m_up = CCI 30 > its applied SMA(1) shift +2 and CCI 30 > +50
+         and CCI 100 > its applied SMA(1) shift +2 and CCI 100 > +50
+pair_up = 1m_up AND 15m_up
+                    WAIT LOCKED
+```
+
+1m alone is not enough. 15m alone is not enough.
+
+### pair_dn — 1m_dn AND 15m_dn  (“for sells”, wait only)
+
+```
+1m_dn = CCI 30 < its applied SMA(1) shift +2
+        and CCI 100 < its applied SMA(1) shift +2
+15m_dn = CCI 30 < its applied SMA(1) shift +2 and CCI 30 < −50
+         and CCI 100 < its applied SMA(1) shift +2 and CCI 100 < −50
+pair_dn = 1m_dn AND 15m_dn
+                    WAIT LOCKED
+```
+
+1m alone is not enough. 15m alone is not enough.
+
+### Check (do this in order)
+
+1. 5m: finite? `fire_up` or `fire_dn` as written above? → 5m_clause
+2. 1m: finite? `1m_up` or `1m_dn` as written above (no level)? If 1m is off, the pair is off.
+3. 15m: finite? `15m_up` or `15m_dn` as written above? If 15m is off, the pair is off.
+4. pair_up = 1m_up AND 15m_up?
+5. pair_dn = 1m_dn AND 15m_dn?
+6. L9_fire = 5m_clause OR pair_up OR pair_dn?
+7. Would masking wait empty `A_legal`? If yes → this lock is off, wait stays.
+8. If 6 is YES and 7 is no → **WAIT is illegal**
+
+### When it does NOT fire
+
+If a series is missing or not finite → that chart is off.
+If a CCI equals its applied SMA(1) shift +2 → that chart is off.
+If one CCI fails its pair → that chart is off.
+If 1m or 15m is missing / equal / one-fail → that pair is off (5m can still fire).
+If 5m is off → the pair can still fire.
+If neither 5m_clause nor pair_up nor pair_dn fires → no lock 9.
+If applying L9 would empty `A_legal` → off, wait stays.
+
+### What the bot must do when locked
+
+- Do not wait
+- Do not treat pair_up as a buy lock
+- Do not treat pair_dn as a sell lock
+- This lock does not block buy, sell, or close
+- This lock does not invert
+
+---
+
 ## Not written yet (do not invent)
 
 - Size / time-of-day locks
